@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+
+# Claude Code 本地个人配置（不共享）
+.claude/settings.local.json
+
+# 环境变量与密钥
+.env
+.env.*
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node
+node_modules/
