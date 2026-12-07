@@ -18,7 +18,7 @@ export interface ServerFilePayload {
 }
 
 export type ServerEntry =
-  | { kind: 'file'; source: string; name: string }
+  | { kind: 'file'; source: string; name: string; absolutePath: string }
   | { kind: 'directory'; root: string; displayPath: string }
 
 interface ApiEnvelope<T> {
@@ -50,7 +50,12 @@ export async function loadServerEntry(): Promise<ServerEntry | null> {
   const file = params.get('path')
   if (file) {
     const data = await fetchServerFile(file)
-    return { kind: 'file', source: data.text, name: data.displayPath || data.name }
+    return {
+      kind: 'file',
+      source: data.text,
+      name: data.displayPath || data.name,
+      absolutePath: data.absolutePath,
+    }
   }
 
   const directory = params.get('dir')

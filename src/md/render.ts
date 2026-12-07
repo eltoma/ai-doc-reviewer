@@ -18,9 +18,10 @@ export function createMarkdownRenderer(highlighter?: Highlighter): MarkdownItIns
   // Custom renderers must carry the token attrs, including data-line.
   md.renderer.rules.fence = (tokens, idx, _options, _env, self) => {
     const token = tokens[idx]!
-    const attrs = self.renderAttrs(token)
     const info = token.info.trim()
     const lang = info.split(/\s+/)[0] ?? ''
+    if (lang) token.attrSet('data-lang', lang)
+    const attrs = self.renderAttrs(token)
 
     if (highlighter && lang) {
       const highlighted = highlightCode(highlighter, token.content, lang)

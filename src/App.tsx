@@ -10,6 +10,7 @@ import {
   serializeDraft,
 } from './core'
 import type { Annotation, AnnotationType } from './core'
+import { configuredKrokiEndpoint } from './md/diagrams'
 import { renderMarkdown } from './md/render'
 import { AnnotationBubble } from './ui/AnnotationBubble'
 import { CopyDialog } from './ui/CopyDialog'
@@ -33,7 +34,10 @@ interface LoadedDoc {
   contentHash: string
   name: string
   annotations: Annotation[]
+  sourcePath?: string
 }
+
+const KROKI_AVAILABLE = configuredKrokiEndpoint() !== null
 
 export default function App() {
   const [doc, setDoc] = useState<LoadedDoc | null>(null)
@@ -45,9 +49,23 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [directory, setDirectory] = useState<{ root: string; label: string } | null>(null)
   const [activeFile, setActiveFile] = useState('')
+  const [remoteEnabled, setRemoteEnabled] = useState(
+    () =>
+      KROKI_AVAILABLE &&
+      typeof localStorage !== 'undefined' &&
+      localStorage.getItem('adr:remote-diagrams') === '1',
+  )
   const loadIdRef = useRef(0)
 
-  const loadText = useCallback(async (text: string, name: string) => {
+  const toggleRemote = useCallback(() => {
+    setRemoteEnabled((previous) => {
+      const next = !previous
+      localStorage.setItem('adr:remote-diagrams', next ? '1' : '0')
+      return next
+    })
+  }, [])
+
+  const loadText = useCallback(async (text: string, name: string, sourcePath?: string) => {
     const loadId = loadIdRef.current + 1
     loadIdRef.current = loadId
     setBusy(true)
@@ -57,7 +75,9 @@ export default function App() {
       const contentHash = await contentHashOf(source)
       if (loadId !== loadIdRef.current) return
       const annotations = parseDraft(localStorage.getItem(draftKey(contentHash)))
-      setDoc({ source, contentHash, name, annotations })
+      const loaded: LoadedDoc = { source, contentHash, name, annotations }
+      if (sourcePath !== undefined) loaded.sourcePath = sourcePath
+      setDoc(loaded)
       setPending(null)
     } finally {
       if (loadId === loadIdRef.current) setBusy(false)
@@ -72,7 +92,7 @@ export default function App() {
         if (entry.kind === 'file') {
           setDirectory(null)
           setActiveFile('')
-          void loadText(entry.source, entry.name)
+          void loadText(entry.source, entry.name, entry.absolutePath)
         } else {
           setDirectory({ root: entry.root, label: entry.displayPath })
           setDoc(null)
@@ -138,7 +158,7 @@ export default function App() {
       try {
         const payload = await fetchServerFile(filePath)
         const name = relativeToRoot(directory.root, payload.absolutePath)
-        await loadText(payload.text, name)
+        await loadText(payload.text, name, payload.absolutePath)
         setActiveFile(filePath)
       } catch (error) {
         setLoadError(error instanceof Error ? error.message : String(error))
@@ -237,7 +257,10 @@ export default function App() {
       source={doc.source}
       html={html}
       annotations={doc.annotations}
+      sourcePath={doc.sourcePath}
+      remoteEnabled={remoteEnabled}
       onSelection={setPending}
+      onBlockSelection={setPending}
       onAnnotationClick={handleSelectAnnotation}
     />
   ) : (
@@ -276,9 +299,12 @@ export default function App() {
         count={doc?.annotations.length ?? 0}
         busy={busy}
         canCopy={Boolean(doc)}
+        remoteAvailable={KROKI_AVAILABLE}
+        remoteEnabled={remoteEnabled}
         onFile={(file) => void handleFile(file)}
         onPaste={() => setPasteOpen(true)}
         onCopyReview={() => void handleCopyReview()}
+        onToggleRemote={toggleRemote}
       />
 
       {directory ? (
