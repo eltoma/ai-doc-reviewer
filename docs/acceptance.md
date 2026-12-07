@@ -4,16 +4,16 @@
 规格：`docs/specs/first-version.md`（issue [#1](https://github.com/eltoma/ai-doc-reviewer/issues/1)）
 计划：`docs/plans/first-version.md`
 
-> **状态：第二轮独立复验 PASS（0.1.0 可合并，发布仍待维护者批准）。** 首轮独立验收 FAIL 的 B1–B5 已修复；第二轮独立验收/评审发现的 B4 内层行级锚点、Mermaid 平行边错误映射、CLI 注册孤儿/重复实例、WebKit select 触摸目标等亦已修复。第二轮独立验收结论为 PASS，独立评审结论为 READY TO MERGE；唯一新 minor（失效加载后“加载中…”残留）已在报告后修复并通过单测与 Chromium E2E。真实 AI 定位冒烟、真机与 Windows/Linux 行为仍为 CANNOT VERIFY。`npm publish` 未执行。
+> **状态：第二轮独立复验 PASS（0.1.0 可合并，发布仍待维护者批准）。** 首轮独立验收 FAIL 的 B1–B5 已修复；第二轮独立验收/评审发现的 B4 内层行级锚点、Mermaid 平行边错误映射、CLI 注册孤儿/重复实例、WebKit select 触摸目标等亦已修复。第二轮独立验收结论为 PASS，独立评审结论为 READY TO MERGE；唯一新 minor（失效加载后“加载中…”残留）已在报告后修复，并由新增的确定性 Chromium/WebKit/Firefox E2E 覆盖。真实 AI 定位冒烟、真机与 Windows/Linux 行为仍为 CANNOT VERIFY。`npm publish` 未执行。
 
 ## 自动化验收
 
 | 项 | 命令 | 结果 |
 |---|---|---|
 | 单元 / 集成 | `npm test` | 111 passed / 24 files（第二轮修复后） |
-| 端到端（Chromium） | `npm run test:e2e` | 22 passed（第二轮修复后） |
-| 端到端（WebKit） | `PW_ALL_BROWSERS=1 … --project=webkit` | 19 passed / 3 skipped（剪贴板读取受限） |
-| 端到端（Firefox） | `PW_ALL_BROWSERS=1 … --project=firefox` | 19 passed / 3 skipped（剪贴板读取受限） |
+| 端到端（Chromium） | `npm run test:e2e` | 23 passed（含 stale/busy 回归） |
+| 端到端（WebKit） | `PW_ALL_BROWSERS=1 … --project=webkit` | 20 passed / 3 skipped（剪贴板读取受限） |
+| 端到端（Firefox） | `PW_ALL_BROWSERS=1 … --project=firefox` | 20 passed / 3 skipped（剪贴板读取受限） |
 | 构建 | `npm run build` | passed |
 | CLI 打包内容 | `npm pack` + `tar -tzf` | 6.6MB，462 entries；bin/dist/dist-server/skills/README/LICENSE 均在包内 |
 | 临时安装冒烟 | 安装 tarball 后 `--version` + `open --json` | 0.1.0；health/file API 正常；stop 正常 |
@@ -23,7 +23,8 @@
 独立会话分别对 PR #27 HEAD `0ba461c`（实际复验 HEAD `0f9287b`，增量仅为 SIGCONT 容错）完成复验：
 
 - 独立验收：**PASS**。B4 部分映射内层点击为 L3–11 整块；Mermaid 平行边映射 L5/L6/L7 且第二条 quote 正确；CLI 注册失败/锁占用/并发/SIGSTOP/不可验证 PID 五类场景通过；三浏览器 E2E 60 passed / 6 skipped（剪贴板限制）；temp install 冒烟通过。
-- 独立评审：**READY TO MERGE**。上轮 2 blocker、1 major 与 8 项 minor 均复验通过；唯一新问题为 stale 加载失效后 busy 残留（报告后已修）。
+- 独立评审：**READY TO MERGE**。上轮 2 blocker、1 major 与 8 项 minor 均复验通过；唯一新问题为 stale 加载失效后 busy 残留（报告后已修，并补确定性 Chromium E2E 回归）。
+- 增量独立复审：**READY TO MERGE**（`0f9287b...d55013f`，真实 Chromium A/B 复现确认 busy 不再残留；后续测试提交补上自动化覆盖）。
 - 残余未验证：真实 AI 消费方定位冒烟、真机 iOS/Android、Windows/Linux CLI、运行期 http.Server error 注入。
 - 残余已接受风险：PlantUML partial 徽标口径（无错误锚点）、SVG `<a>`/`@import` 外链（CSP/需用户点击）、Mermaid 平行边依赖固定版本 DOM 顺序、端口 bind 竞争理论窗口。
 
