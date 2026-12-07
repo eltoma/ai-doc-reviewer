@@ -1,0 +1,128 @@
+import { useState } from 'react'
+import type { Annotation, AnnotationType } from '../core/types'
+import { TYPE_LABELS, TYPE_ORDER } from './labels'
+
+export interface AnnotationPatch {
+  type?: AnnotationType
+  comment?: string
+  replacement?: string
+}
+
+interface Props {
+  annotations: Annotation[]
+  onSelect: (id: string) => void
+  onUpdate: (id: string, patch: AnnotationPatch) => void
+  onDelete: (id: string) => void
+  onClear: () => void
+}
+
+export function Sidebar({ annotations, onSelect, onUpdate, onDelete, onClear }: Props) {
+  const [confirming, setConfirming] = useState(false)
+  const sorted = [...annotations].sort(
+    (left, right) => left.lines[0] - right.lines[0] || left.lines[1] - right.lines[1],
+  )
+
+  return (
+    <aside className="sidebar">
+      <div className="sidebar__head">
+        <h2>
+          批注 <span className="sidebar__count">{annotations.length}</span>
+        </h2>
+        {annotations.length > 0 ? (
+          <button
+            type="button"
+            className="link-danger"
+            onClick={() => {
+              if (confirming) {
+                onClear()
+                setConfirming(false)
+              } else {
+                setConfirming(true)
+              }
+            }}
+          >
+            {confirming ? '确认清空？' : '清空全部'}
+          </button>
+        ) : null}
+      </div>
+
+      {sorted.length === 0 ? (
+        <p className="sidebar__empty">划词即可添加批注。</p>
+      ) : (
+        <ol className="cards">
+          {sorted.map((annotation, index) => (
+            <li
+              key={annotation.id}
+              className="card"
+              data-card-id={annotation.id}
+              onClick={() => onSelect(annotation.id)}
+            >
+              <div className="card__head">
+                <span className={`badge badge--${annotation.type}`}>{index + 1}</span>
+                <span className="card__type">{TYPE_LABELS[annotation.type]}</span>
+                <span className="card__lines">
+                  L{annotation.lines[0]}–{annotation.lines[1]}
+                </span>
+                <button
+                  type="button"
+                  className="card__delete"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onDelete(annotation.id)
+                  }}
+                >
+                  删除
+                </button>
+              </div>
+
+              <textarea
+                className="card__comment"
+                value={annotation.comment}
+                placeholder="批注内容"
+                rows={2}
+                onClick={(event) => event.stopPropagation()}
+                onChange={(event) => onUpdate(annotation.id, { comment: event.target.value })}
+              />
+
+              {annotation.type === 'suggestion' ? (
+                <textarea
+                  className="card__replacement"
+                  value={annotation.replacement ?? ''}
+                  placeholder="建议替换文本"
+                  rows={2}
+                  onClick={(event) => event.stopPropagation()}
+                  onChange={(event) =>
+                    onUpdate(annotation.id, { replacement: event.target.value })
+                  }
+                />
+              ) : null}
+
+              <select
+                className="card__type-select"
+                value={annotation.type}
+                onClick={(event) => event.stopPropagation()}
+                onChange={(event) =>
+                  onUpdate(annotation.id, {
+                    type: event.target.value as AnnotationType,
+                  })
+                }
+              >
+                {TYPE_ORDER.map((value) => (
+                  <option key={value} value={value}>
+                    {TYPE_LABELS[value]}
+                  </option>
+                ))}
+              </select>
+
+              <p className="card__quote">
+                {annotation.quote.length > 80
+                  ? `${annotation.quote.slice(0, 80)}…`
+                  : annotation.quote}
+              </p>
+            </li>
+          ))}
+        </ol>
+      )}
+    </aside>
+  )
+}

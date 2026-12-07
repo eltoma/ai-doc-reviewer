@@ -1,4 +1,5 @@
 export * from './types'
+export * from './id'
 export * from './lines'
 export * from './hash'
 export * from './export'
