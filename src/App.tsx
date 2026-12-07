@@ -20,11 +20,16 @@ import { Sidebar, type AnnotationPatch } from './ui/Sidebar'
 import { Toolbar } from './ui/Toolbar'
 import { FileTree } from './ui/FileTree'
 import { Outline } from './ui/Outline'
+import { StaticFileTree } from './ui/StaticFileTree'
 import {
   fetchServerFile,
   loadServerEntry,
   relativeToRoot,
 } from './ui/bridge'
+import {
+  collectStaticFiles,
+  resolveRelativeStatic,
+} from './ui/staticDirectory'
 import { copyTextToClipboard } from './ui/clipboard'
 import type { SelectionPending } from './ui/selection'
 import { APP_VERSION } from './version'
@@ -49,6 +54,10 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [directory, setDirectory] = useState<{ root: string; label: string } | null>(null)
   const [activeFile, setActiveFile] = useState('')
+  const [staticFiles, setStaticFiles] = useState<Map<string, File> | null>(null)
+  const [staticPaths, setStaticPaths] = useState<string[]>([])
+  const [staticRootLabel, setStaticRootLabel] = useState('')
+  const staticUrlsRef = useRef(new Map<File, string>())
   const [remoteEnabled, setRemoteEnabled] = useState(
     () =>
       KROKI_AVAILABLE &&
@@ -56,6 +65,14 @@ export default function App() {
       localStorage.getItem('adr:remote-diagrams') === '1',
   )
   const loadIdRef = useRef(0)
+
+  useEffect(() => {
+    const urls = staticUrlsRef.current
+    return () => {
+      for (const url of urls.values()) URL.revokeObjectURL(url)
+      urls.clear()
+    }
+  }, [staticFiles])
 
   const toggleRemote = useCallback(() => {
     setRemoteEnabled((previous) => {
@@ -89,6 +106,9 @@ export default function App() {
     loadServerEntry()
       .then((entry) => {
         if (!entry || cancelled) return
+        setStaticFiles(null)
+        setStaticPaths([])
+        setStaticRootLabel('')
         if (entry.kind === 'file') {
           setDirectory(null)
           setActiveFile('')
@@ -143,11 +163,62 @@ export default function App() {
   const handleFile = useCallback(
     async (file: File) => {
       setDirectory(null)
+      setStaticFiles(null)
+      setStaticPaths([])
+      setStaticRootLabel('')
       setActiveFile('')
       const text = await file.text()
       await loadText(text, file.name)
     },
     [loadText],
+  )
+
+  const handleStaticDirectory = useCallback((files: FileList) => {
+    const collected = collectStaticFiles(files)
+    setStaticFiles(collected.files)
+    setStaticPaths(collected.markdownPaths)
+    setStaticRootLabel(collected.rootLabel)
+    setDirectory(null)
+    setDoc(null)
+    setActiveFile('')
+    setPending(null)
+    setLoadError(null)
+  }, [])
+
+  const openStaticFile = useCallback(
+    async (path: string) => {
+      const file = staticFiles?.get(path)
+      if (!file) return
+      setBusy(true)
+      setLoadError(null)
+      try {
+        const text = await file.text()
+        await loadText(text, path)
+        setActiveFile(path)
+      } catch (error) {
+        setLoadError(error instanceof Error ? error.message : String(error))
+      } finally {
+        setBusy(false)
+      }
+    },
+    [staticFiles, loadText],
+  )
+
+  const docName = doc?.name
+  const assetResolver = useCallback(
+    (src: string) => {
+      if (!staticFiles || !docName) return null
+      const resolved = resolveRelativeStatic(docName, src)
+      if (!resolved) return null
+      const file = staticFiles.get(resolved)
+      if (!file) return null
+      const cached = staticUrlsRef.current.get(file)
+      if (cached) return cached
+      const url = URL.createObjectURL(file)
+      staticUrlsRef.current.set(file, url)
+      return url
+    },
+    [staticFiles, docName],
   )
 
   const openDirectoryFile = useCallback(
@@ -251,6 +322,7 @@ export default function App() {
     if (file) void handleFile(file)
   }
 
+  const inDirectory = Boolean(directory || staticFiles)
   const docPane = doc ? (
     <DocView
       key={doc.contentHash}
@@ -259,13 +331,14 @@ export default function App() {
       annotations={doc.annotations}
       sourcePath={doc.sourcePath}
       remoteEnabled={remoteEnabled}
+      assetResolver={staticFiles ? assetResolver : undefined}
       onSelection={setPending}
       onBlockSelection={setPending}
       onAnnotationClick={handleSelectAnnotation}
     />
   ) : (
     <section className="doc doc--empty">
-      <p>{directory ? '从左侧选择 Markdown 文件开始评审。' : '打开或拖入 Markdown 开始。'}</p>
+      <p>{inDirectory ? '从左侧选择 Markdown 文件开始评审。' : '打开或拖入 Markdown 开始。'}</p>
     </section>
   )
 
@@ -282,7 +355,7 @@ export default function App() {
     </>
   ) : (
     <p className="rail__hint">
-      {directory ? '选择文件后显示批注。' : '打开文档后显示批注。'}
+      {inDirectory ? '选择文件后显示批注。' : '打开文档后显示批注。'}
     </p>
   )
 
@@ -295,7 +368,7 @@ export default function App() {
       ) : null}
 
       <Toolbar
-        docName={doc?.name ?? directory?.label ?? ''}
+        docName={doc?.name ?? directory?.label ?? staticRootLabel}
         count={doc?.annotations.length ?? 0}
         busy={busy}
         canCopy={Boolean(doc)}
@@ -303,18 +376,28 @@ export default function App() {
         remoteEnabled={remoteEnabled}
         onFile={(file) => void handleFile(file)}
         onPaste={() => setPasteOpen(true)}
+        onDirectory={handleStaticDirectory}
         onCopyReview={() => void handleCopyReview()}
         onToggleRemote={toggleRemote}
       />
 
-      {directory ? (
+      {directory || staticFiles ? (
         <div className="app__body app__body--directory">
-          <FileTree
-            root={directory.root}
-            label={directory.label}
-            activePath={activeFile}
-            onOpenFile={(path) => void openDirectoryFile(path)}
-          />
+          {directory ? (
+            <FileTree
+              root={directory.root}
+              label={directory.label}
+              activePath={activeFile}
+              onOpenFile={(path) => void openDirectoryFile(path)}
+            />
+          ) : (
+            <StaticFileTree
+              label={staticRootLabel}
+              paths={staticPaths}
+              activePath={activeFile}
+              onOpenFile={(path) => void openStaticFile(path)}
+            />
+          )}
           {docPane}
           <div className="rail">{railContent}</div>
         </div>
@@ -344,6 +427,22 @@ export default function App() {
                 }}
               />
             </label>
+            <label className="button">
+              选择目录
+              <input
+                type="file"
+                multiple
+                hidden
+                ref={(element) => {
+                  if (element) element.setAttribute('webkitdirectory', '')
+                }}
+                onChange={(event) => {
+                  const files = event.target.files
+                  if (files && files.length > 0) handleStaticDirectory(files)
+                  event.target.value = ''
+                }}
+              />
+            </label>
           </div>
           <p className="empty__hint">文件不会离开本机；工具只读，不修改原文件。</p>
         </section>
@@ -363,6 +462,9 @@ export default function App() {
           onSubmit={(text) => {
             setPasteOpen(false)
             setDirectory(null)
+            setStaticFiles(null)
+            setStaticPaths([])
+            setStaticRootLabel('')
             setActiveFile('')
             void loadText(text, '粘贴的文档.md')
           }}

@@ -3,6 +3,7 @@ import { isDiagramLanguage, renderDiagram } from './diagrams'
 export interface PostProcessOptions {
   sourcePath?: string | undefined
   remoteEnabled: boolean
+  assetResolver?: ((src: string) => string | null) | undefined
 }
 
 function fenceSource(pre: HTMLPreElement): string {
@@ -96,16 +97,19 @@ async function processImages(
 
     const isAbsolute = /^(https?:|data:|blob:)/i.test(rawSrc)
     if (!isAbsolute) {
-      if (!options.sourcePath) {
+      let resolvedUrl = options.assetResolver?.(rawSrc) ?? null
+      if (!resolvedUrl && options.sourcePath) {
+        const resolved = resolveAssetPath(options.sourcePath, rawSrc)
+        if (resolved) resolvedUrl = `/api/asset?path=${encodeURIComponent(resolved)}`
+      }
+      if (!resolvedUrl) {
         const placeholder = document.createElement('span')
         placeholder.className = 'adr-image-missing'
         placeholder.textContent = `[图片：${rawSrc}（需在目录模式下查看）]`
         image.replaceWith(placeholder)
         continue
       }
-      const resolved = resolveAssetPath(options.sourcePath, rawSrc)
-      if (!resolved) continue
-      image.src = `/api/asset?path=${encodeURIComponent(resolved)}`
+      image.src = resolvedUrl
     }
 
     const carrier = image.closest('[data-line]')

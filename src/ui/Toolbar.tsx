@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 
 interface Props {
   docName: string
@@ -9,6 +9,7 @@ interface Props {
   remoteEnabled: boolean
   onFile: (file: File) => void
   onPaste: () => void
+  onDirectory: (files: FileList) => void
   onCopyReview: () => void
   onToggleRemote: () => void
 }
@@ -22,10 +23,16 @@ export function Toolbar({
   remoteEnabled,
   onFile,
   onPaste,
+  onDirectory,
   onCopyReview,
   onToggleRemote,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const directoryRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    directoryRef.current?.setAttribute('webkitdirectory', '')
+  }, [])
 
   return (
     <header className="toolbar">
@@ -41,6 +48,20 @@ export function Toolbar({
         onChange={(event) => {
           const file = event.target.files?.[0]
           if (file) onFile(file)
+          event.target.value = ''
+        }}
+      />
+      <button type="button" onClick={() => directoryRef.current?.click()}>
+        打开目录
+      </button>
+      <input
+        ref={directoryRef}
+        type="file"
+        multiple
+        hidden
+        onChange={(event) => {
+          const files = event.target.files
+          if (files && files.length > 0) onDirectory(files)
           event.target.value = ''
         }}
       />
