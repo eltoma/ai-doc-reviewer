@@ -18,7 +18,7 @@ export const AI_INSTRUCTIONS = [
 ].join('\n')
 
 function yamlScalar(value: string): string {
-  return /^[A-Za-z0-9._@\-/]+$/.test(value) ? value : JSON.stringify(value)
+  return /^[\p{L}\p{N}._@/-]+$/u.test(value) ? value : JSON.stringify(value)
 }
 
 function sortAnnotations(annotations: Annotation[]): Annotation[] {

@@ -4,11 +4,21 @@ interface Props {
   docName: string
   count: number
   busy: boolean
+  canCopy: boolean
   onFile: (file: File) => void
   onPaste: () => void
+  onCopyReview: () => void
 }
 
-export function Toolbar({ docName, count, busy, onFile, onPaste }: Props) {
+export function Toolbar({
+  docName,
+  count,
+  busy,
+  canCopy,
+  onFile,
+  onPaste,
+  onCopyReview,
+}: Props) {
   const inputRef = useRef<HTMLInputElement>(null)
 
   return (
@@ -35,6 +45,9 @@ export function Toolbar({ docName, count, busy, onFile, onPaste }: Props) {
       <span className="toolbar__spacer" />
       {busy ? <span className="toolbar__busy">加载中…</span> : null}
       <span className="toolbar__count">{count} 条批注</span>
+      <button type="button" className="primary" disabled={!canCopy} onClick={onCopyReview}>
+        复制 REVIEW.md
+      </button>
     </header>
   )
 }
