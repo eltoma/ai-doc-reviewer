@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { renderMarkdown } from '../../src/md/render'
+import { renderMarkdownSync } from '../../src/md/render'
 
 interface LineCarrier {
   tag: string
@@ -42,7 +42,7 @@ const source = [
 
 describe('markdown line numbers', () => {
   it('attaches data-line and data-line-end to block elements', () => {
-    const carriers = lineCarriers(renderMarkdown(source))
+    const carriers = lineCarriers(renderMarkdownSync(source))
 
     expect(carriers).toEqual(
       expect.arrayContaining([
@@ -58,7 +58,7 @@ describe('markdown line numbers', () => {
   })
 
   it('never emits empty or non-numeric line bounds', () => {
-    const carriers = lineCarriers(renderMarkdown(source))
+    const carriers = lineCarriers(renderMarkdownSync(source))
     expect(carriers.length).toBeGreaterThan(0)
     for (const carrier of carriers) {
       expect(carrier.line).toMatch(/^\d+$/)
@@ -68,7 +68,7 @@ describe('markdown line numbers', () => {
   })
 
   it('renders KaTeX inside the math block', () => {
-    const html = renderMarkdown(source)
+    const html = renderMarkdownSync(source)
     expect(html).toContain('class="adr-math"')
     expect(html).toContain('katex')
   })
