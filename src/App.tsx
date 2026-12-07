@@ -17,7 +17,13 @@ import { DocView } from './ui/DocView'
 import { PasteDialog } from './ui/PasteDialog'
 import { Sidebar, type AnnotationPatch } from './ui/Sidebar'
 import { Toolbar } from './ui/Toolbar'
-import { loadServerEntry } from './ui/bridge'
+import { FileTree } from './ui/FileTree'
+import { Outline } from './ui/Outline'
+import {
+  fetchServerFile,
+  loadServerEntry,
+  relativeToRoot,
+} from './ui/bridge'
 import { copyTextToClipboard } from './ui/clipboard'
 import type { SelectionPending } from './ui/selection'
 import { APP_VERSION } from './version'
@@ -37,6 +43,8 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [manualCopy, setManualCopy] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [directory, setDirectory] = useState<{ root: string; label: string } | null>(null)
+  const [activeFile, setActiveFile] = useState('')
   const loadIdRef = useRef(0)
 
   const loadText = useCallback(async (text: string, name: string) => {
@@ -60,7 +68,16 @@ export default function App() {
     let cancelled = false
     loadServerEntry()
       .then((entry) => {
-        if (entry && !cancelled) void loadText(entry.source, entry.name)
+        if (!entry || cancelled) return
+        if (entry.kind === 'file') {
+          setDirectory(null)
+          setActiveFile('')
+          void loadText(entry.source, entry.name)
+        } else {
+          setDirectory({ root: entry.root, label: entry.displayPath })
+          setDoc(null)
+          setActiveFile('')
+        }
       })
       .catch((error: unknown) => {
         if (!cancelled) {
@@ -105,10 +122,31 @@ export default function App() {
 
   const handleFile = useCallback(
     async (file: File) => {
+      setDirectory(null)
+      setActiveFile('')
       const text = await file.text()
       await loadText(text, file.name)
     },
     [loadText],
+  )
+
+  const openDirectoryFile = useCallback(
+    async (filePath: string) => {
+      if (!directory) return
+      setBusy(true)
+      setLoadError(null)
+      try {
+        const payload = await fetchServerFile(filePath)
+        const name = relativeToRoot(directory.root, payload.absolutePath)
+        await loadText(payload.text, name)
+        setActiveFile(filePath)
+      } catch (error) {
+        setLoadError(error instanceof Error ? error.message : String(error))
+      } finally {
+        setBusy(false)
+      }
+    },
+    [directory, loadText],
   )
 
   const handleSubmit = useCallback(
@@ -193,6 +231,38 @@ export default function App() {
     if (file) void handleFile(file)
   }
 
+  const docPane = doc ? (
+    <DocView
+      key={doc.contentHash}
+      source={doc.source}
+      html={html}
+      annotations={doc.annotations}
+      onSelection={setPending}
+      onAnnotationClick={handleSelectAnnotation}
+    />
+  ) : (
+    <section className="doc doc--empty">
+      <p>{directory ? '从左侧选择 Markdown 文件开始评审。' : '打开或拖入 Markdown 开始。'}</p>
+    </section>
+  )
+
+  const railContent = doc ? (
+    <>
+      <Outline source={doc.source} />
+      <Sidebar
+        annotations={doc.annotations}
+        onSelect={handleSelectAnnotation}
+        onUpdate={handleUpdateAnnotation}
+        onDelete={handleDeleteAnnotation}
+        onClear={handleClearAnnotations}
+      />
+    </>
+  ) : (
+    <p className="rail__hint">
+      {directory ? '选择文件后显示批注。' : '打开文档后显示批注。'}
+    </p>
+  )
+
   return (
     <div className="app" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
       {loadError ? (
@@ -202,7 +272,7 @@ export default function App() {
       ) : null}
 
       <Toolbar
-        docName={doc?.name ?? ''}
+        docName={doc?.name ?? directory?.label ?? ''}
         count={doc?.annotations.length ?? 0}
         busy={busy}
         canCopy={Boolean(doc)}
@@ -211,22 +281,21 @@ export default function App() {
         onCopyReview={() => void handleCopyReview()}
       />
 
-      {doc ? (
+      {directory ? (
+        <div className="app__body app__body--directory">
+          <FileTree
+            root={directory.root}
+            label={directory.label}
+            activePath={activeFile}
+            onOpenFile={(path) => void openDirectoryFile(path)}
+          />
+          {docPane}
+          <div className="rail">{railContent}</div>
+        </div>
+      ) : doc ? (
         <div className="app__body">
-          <DocView
-            source={doc.source}
-            html={html}
-            annotations={doc.annotations}
-            onSelection={setPending}
-            onAnnotationClick={handleSelectAnnotation}
-          />
-          <Sidebar
-            annotations={doc.annotations}
-            onSelect={handleSelectAnnotation}
-            onUpdate={handleUpdateAnnotation}
-            onDelete={handleDeleteAnnotation}
-            onClear={handleClearAnnotations}
-          />
+          {docPane}
+          <div className="rail">{railContent}</div>
         </div>
       ) : (
         <section className="empty">
@@ -267,6 +336,8 @@ export default function App() {
           onClose={() => setPasteOpen(false)}
           onSubmit={(text) => {
             setPasteOpen(false)
+            setDirectory(null)
+            setActiveFile('')
             void loadText(text, '粘贴的文档.md')
           }}
         />

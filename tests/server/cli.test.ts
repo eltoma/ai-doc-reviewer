@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -69,6 +69,41 @@ describe('cli', () => {
     const stopPayload = JSON.parse(stopped.stdout) as { ok: boolean; data: { stopped: number[] } }
     expect(stopPayload.ok).toBe(true)
     expect(stopPayload.data.stopped).toContain(payload.data.pid)
+  })
+
+  it('opens a directory and lists its entries', async () => {
+    const notes = path.join(directory, 'notes')
+    await mkdir(notes)
+    await writeFile(path.join(notes, 'a.md'), '# A\n')
+
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      [cli, 'open', notes, '--json', '--no-open'],
+      { cwd: process.cwd(), env: env() },
+    )
+    const payload = JSON.parse(stdout) as {
+      ok: boolean
+      data: { url: string; pid: number }
+    }
+    expect(payload.ok).toBe(true)
+    expect(payload.data.url).toContain('?dir=')
+
+    const listing = (await (
+      await fetch(
+        `${payload.data.url.replace(/\?.*$/, '')}api/dir?path=${encodeURIComponent(notes)}`,
+      )
+    ).json()) as {
+      ok: boolean
+      data: { entries: Array<{ name: string }> }
+    }
+    expect(listing.ok).toBe(true)
+    expect(listing.data.entries.some((entry) => entry.name === 'a.md')).toBe(true)
+
+    await execFileAsync(
+      process.execPath,
+      [cli, 'stop', String(payload.data.pid), '--json'],
+      { cwd: process.cwd(), env: env() },
+    )
   })
 
   it('runs doctor checks', async () => {

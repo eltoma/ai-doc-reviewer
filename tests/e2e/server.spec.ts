@@ -1,58 +1,20 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
+import { startServer, type RunningServer } from './serverFixture'
 
-let serverProcess: ChildProcessWithoutNullStreams | undefined
-let serverUrl = ''
-let registryDirectory = ''
+let server: RunningServer
 
 test.beforeAll(async () => {
-  registryDirectory = await mkdtemp(path.join(os.tmpdir(), 'adr-server-e2e-'))
-  serverProcess = spawn(
-    process.execPath,
-    [path.resolve('bin/ai-doc-reviewer.js'), 'serve', '--json'],
-    {
-      cwd: process.cwd(),
-      env: { ...process.env, AI_DOC_REVIEWER_REGISTRY_DIR: registryDirectory },
-    },
-  )
-
-  const payload = await new Promise<{ ok: boolean; data: { url: string } }>(
-    (resolve, reject) => {
-      let buffer = ''
-      const timeout = setTimeout(() => reject(new Error('server start timeout')), 15000)
-      serverProcess?.stdout.on('data', (chunk: Buffer) => {
-        buffer += chunk.toString()
-        const line = buffer.split('\n')[0]
-        if (!line) return
-        try {
-          const parsed = JSON.parse(line) as { ok: boolean; data: { url: string } }
-          clearTimeout(timeout)
-          resolve(parsed)
-        } catch {
-          // wait for the complete line
-        }
-      })
-      serverProcess?.stderr.on('data', (chunk: Buffer) => {
-        reject(new Error(chunk.toString()))
-      })
-    },
-  )
-  expect(payload.ok).toBe(true)
-  serverUrl = payload.data.url
+  server = await startServer()
 })
 
 test.afterAll(async () => {
-  serverProcess?.kill('SIGTERM')
-  await new Promise((resolve) => setTimeout(resolve, 300))
-  await rm(registryDirectory, { recursive: true, force: true })
+  await server.stop()
 })
 
 test('server form loads a document from ?path= and annotates it', async ({ page }) => {
   const fixture = path.resolve('tests/fixtures/server-doc.md')
-  await page.goto(`${serverUrl}?path=${encodeURIComponent(fixture)}`)
+  await page.goto(`${server.url}?path=${encodeURIComponent(fixture)}`)
   await expect(page.locator('.doc h1')).toHaveText('Server Doc')
   await expect(page.locator('.toolbar__doc')).toContainText('tests/fixtures/server-doc.md')
 

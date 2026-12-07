@@ -34,6 +34,12 @@ export interface DirectoryListing {
   entries: DirectoryEntry[]
 }
 
+export interface TargetInfo {
+  absolutePath: string
+  displayPath: string
+  kind: 'file' | 'directory'
+}
+
 function displayPath(absolutePath: string, cwd: string): string {
   const relative = path.relative(cwd, absolutePath)
   if (relative === '') return '.'
@@ -67,6 +73,17 @@ async function assertFileSize(absolutePath: string): Promise<number> {
     throw new HttpError(413, 'TOO_LARGE', '文件超过 8MB')
   }
   return stat.size
+}
+
+export async function statTarget(input: string, cwd = process.cwd()): Promise<TargetInfo> {
+  const absolutePath = await resolveReal(input)
+  const realCwd = await resolveRealCwd(cwd)
+  const stat = await fs.stat(absolutePath)
+  return {
+    absolutePath,
+    displayPath: displayPath(absolutePath, realCwd),
+    kind: stat.isDirectory() ? 'directory' : 'file',
+  }
 }
 
 export async function readTextFile(input: string, cwd = process.cwd()): Promise<TextFile> {
