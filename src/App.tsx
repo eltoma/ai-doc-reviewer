@@ -17,6 +17,7 @@ import { DocView } from './ui/DocView'
 import { PasteDialog } from './ui/PasteDialog'
 import { Sidebar, type AnnotationPatch } from './ui/Sidebar'
 import { Toolbar } from './ui/Toolbar'
+import { loadServerEntry } from './ui/bridge'
 import { copyTextToClipboard } from './ui/clipboard'
 import type { SelectionPending } from './ui/selection'
 import { APP_VERSION } from './version'
@@ -35,12 +36,14 @@ export default function App() {
   const [pasteOpen, setPasteOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [manualCopy, setManualCopy] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const loadIdRef = useRef(0)
 
   const loadText = useCallback(async (text: string, name: string) => {
     const loadId = loadIdRef.current + 1
     loadIdRef.current = loadId
     setBusy(true)
+    setLoadError(null)
     try {
       const source = normalizeSource(text)
       const contentHash = await contentHashOf(source)
@@ -52,6 +55,22 @@ export default function App() {
       if (loadId === loadIdRef.current) setBusy(false)
     }
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    loadServerEntry()
+      .then((entry) => {
+        if (entry && !cancelled) void loadText(entry.source, entry.name)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setLoadError(error instanceof Error ? error.message : String(error))
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [loadText])
 
   useEffect(() => {
     if (!doc) {
@@ -176,6 +195,12 @@ export default function App() {
 
   return (
     <div className="app" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
+      {loadError ? (
+        <div className="app__error" role="alert">
+          {loadError}
+        </div>
+      ) : null}
+
       <Toolbar
         docName={doc?.name ?? ''}
         count={doc?.annotations.length ?? 0}
