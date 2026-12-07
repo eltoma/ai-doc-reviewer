@@ -81,6 +81,13 @@ export default function App() {
   )
   const loadIdRef = useRef(0)
   const actionIdRef = useRef(0)
+  const hoverIdRef = useRef<string | null>(null)
+  const [connector, setConnector] = useState<{
+    x1: number
+    y1: number
+    x2: number
+    y2: number
+  } | null>(null)
 
   useEffect(() => {
     const urls = staticUrlsRef.current
@@ -315,6 +322,36 @@ export default function App() {
     card?.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' })
   }, [])
 
+  const handleHoverAnnotation = useCallback(
+    (id: string | null) => {
+      hoverIdRef.current = id
+      if (!id || isMobile) {
+        setConnector(null)
+        return
+      }
+      window.requestAnimationFrame(() => {
+        if (hoverIdRef.current !== id) return
+        const card = Array.from(
+          document.querySelectorAll<HTMLElement>('[data-card-id]'),
+        ).find((element) => element.dataset.cardId === id)
+        const source = findAnnotationCarrier(document, id)
+        if (!card || !source) {
+          setConnector(null)
+          return
+        }
+        const cardRect = card.getBoundingClientRect()
+        const sourceRect = source.getBoundingClientRect()
+        setConnector({
+          x1: cardRect.left,
+          y1: cardRect.top + cardRect.height / 2,
+          x2: sourceRect.right,
+          y2: sourceRect.top + sourceRect.height / 2,
+        })
+      })
+    },
+    [isMobile],
+  )
+
   const handleCopyReview = useCallback(async () => {
     if (!doc) return
     if (doc.annotations.some((annotation) => !isAnnotationComplete(annotation))) {
@@ -420,6 +457,7 @@ export default function App() {
         onUpdate={handleUpdateAnnotation}
         onDelete={handleDeleteAnnotation}
         onClear={handleClearAnnotations}
+        onHover={handleHoverAnnotation}
       />
     </>
   ) : (
@@ -566,6 +604,17 @@ export default function App() {
 
       {manualCopy !== null ? (
         <CopyDialog text={manualCopy} onClose={() => setManualCopy(null)} />
+      ) : null}
+
+      {connector ? (
+        <svg className="adr-connector" aria-hidden="true">
+          <line
+            x1={connector.x1}
+            y1={connector.y1}
+            x2={connector.x2}
+            y2={connector.y2}
+          />
+        </svg>
       ) : null}
     </div>
   )

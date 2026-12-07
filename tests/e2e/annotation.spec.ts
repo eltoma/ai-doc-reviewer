@@ -14,6 +14,11 @@ test('edits, switches type, navigates, and deletes annotations', async ({ page }
   await page.locator('.card__head').click()
   await expect(page.locator('.adr-marked.adr-flash')).toHaveCount(1)
 
+  await page.locator('.card').hover()
+  await expect(page.locator('.adr-connector line')).toHaveAttribute('x2', /\d/)
+  await page.locator('.sidebar__head').hover()
+  await expect(page.locator('.adr-connector')).toHaveCount(0)
+
   await page.getByRole('button', { name: '删除' }).click()
   await expect(page.locator('.card')).toHaveCount(0)
   await expect(page.locator('.sidebar__empty')).toBeVisible()

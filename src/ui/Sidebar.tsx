@@ -14,9 +14,17 @@ interface Props {
   onUpdate: (id: string, patch: AnnotationPatch) => void
   onDelete: (id: string) => void
   onClear: () => void
+  onHover?: ((id: string | null) => void) | undefined
 }
 
-export function Sidebar({ annotations, onSelect, onUpdate, onDelete, onClear }: Props) {
+export function Sidebar({
+  annotations,
+  onSelect,
+  onUpdate,
+  onDelete,
+  onClear,
+  onHover,
+}: Props) {
   const [confirming, setConfirming] = useState(false)
   const sorted = [...annotations].sort(
     (left, right) => left.lines[0] - right.lines[0] || left.lines[1] - right.lines[1],
@@ -56,6 +64,8 @@ export function Sidebar({ annotations, onSelect, onUpdate, onDelete, onClear }: 
               className="card"
               data-card-id={annotation.id}
               onClick={() => onSelect(annotation.id)}
+              onMouseEnter={() => onHover?.(annotation.id)}
+              onMouseLeave={() => onHover?.(null)}
             >
               <div className="card__head">
                 <span className={`badge badge--${annotation.type}`}>{index + 1}</span>

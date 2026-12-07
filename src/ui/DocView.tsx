@@ -119,6 +119,13 @@ export function DocView({
       }
     }
 
+    const marked = target.closest('[data-annotation-ids]')
+    const id = marked?.getAttribute('data-annotation-ids')?.split(' ')[0]
+    if (id) {
+      onAnnotationClick(id)
+      return
+    }
+
     const diagram = target.closest('.adr-diagram')
     if (diagram) {
       const carrier = target.closest('[data-line]')
@@ -131,11 +138,6 @@ export function DocView({
         }
       }
     }
-
-    const carrier = target.closest('[data-annotation-ids]')
-    if (!carrier) return
-    const id = carrier.getAttribute('data-annotation-ids')?.split(' ')[0]
-    if (id) onAnnotationClick(id)
   }
 
   return (
