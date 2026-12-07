@@ -17,3 +17,11 @@ venv/
 
 # Node
 node_modules/
+
+# 构建产物与测试报告
+dist/
+dist-server/
+coverage/
+playwright-report/
+test-results/
+*.log
