@@ -12,7 +12,7 @@ import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_PORT, PORT_ATTEMPTS } from './config.js'
-import { readTextFile } from './fsSafe.js'
+import { readTextFile, statTarget } from './fsSafe.js'
 import { createReviewServer } from './httpServer.js'
 import {
   addInstance,
@@ -182,9 +182,11 @@ async function commandOpen({ args, flags }: ParsedArgs): Promise<void> {
   if (args.length !== 1) {
     throw new CliError('INVALID_ARGS', 'open 需要且只需要一个路径')
   }
-  const file = await readTextFile(args[0]!)
+  const target = await statTarget(args[0]!)
+  if (target.kind === 'file') await readTextFile(target.absolutePath)
   const { instance, reused } = await ensureServer()
-  const url = `http://127.0.0.1:${instance.port}/?path=${encodeURIComponent(file.absolutePath)}`
+  const key = target.kind === 'directory' ? 'dir' : 'path'
+  const url = `http://127.0.0.1:${instance.port}/?${key}=${encodeURIComponent(target.absolutePath)}`
   if (!flags.get('no-open')) openBrowser(url)
   printResult(
     { url, reused, pid: instance.pid },

@@ -1,0 +1,66 @@
+import path from 'node:path'
+import { expect, test } from '@playwright/test'
+import { startServer, type RunningServer } from './serverFixture'
+
+let server: RunningServer
+
+test.beforeAll(async () => {
+  server = await startServer()
+})
+
+test.afterAll(async () => {
+  await server.stop()
+})
+
+async function selectOneParagraph(page: import('@playwright/test').Page) {
+  await page.evaluate(() => {
+    const doc = document.querySelector('.doc')
+    if (!doc) throw new Error('missing doc')
+    const paragraph = Array.from(doc.querySelectorAll('p')).find((element) =>
+      element.textContent?.includes('One paragraph'),
+    )
+    const text = paragraph?.firstChild
+    if (!text) throw new Error('missing paragraph')
+    const range = document.createRange()
+    range.setStart(text, 0)
+    range.setEnd(text, 3)
+    const selection = window.getSelection()
+    if (!selection) throw new Error('missing selection')
+    selection.removeAllRanges()
+    selection.addRange(range)
+    doc.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }))
+  })
+}
+
+test('directory mode lists files, keeps per-file drafts, and shows the outline', async ({
+  page,
+}) => {
+  const directory = path.resolve('tests/fixtures/dir')
+  await page.goto(`${server.url}?dir=${encodeURIComponent(directory)}`)
+
+  await expect(page.locator('.filetree')).toBeVisible()
+  await expect(page.locator('.filetree')).toContainText('one.md')
+  await expect(page.locator('.filetree')).toContainText('two.md')
+
+  await page.getByRole('button', { name: 'one.md' }).click()
+  await expect(page.locator('.doc h1')).toHaveText('One')
+  await expect(page.locator('.outline')).toContainText('One')
+
+  await selectOneParagraph(page)
+  await expect(page.locator('.bubble')).toBeVisible()
+  await page.locator('.bubble__comment').fill('目录批注')
+  await page.getByRole('button', { name: '提交' }).click()
+  await expect(page.locator('.card')).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'two.md' }).click()
+  await expect(page.locator('.doc h1')).toHaveText('Two')
+  await expect(page.locator('.card')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'one.md' }).click()
+  await expect(page.locator('.card')).toHaveCount(1)
+  await expect(page.locator('.card__comment')).toHaveValue('目录批注')
+
+  await page.getByRole('button', { name: /sub/ }).click()
+  await page.getByRole('button', { name: 'three.md' }).click()
+  await expect(page.locator('.doc h1')).toHaveText('Three')
+})
