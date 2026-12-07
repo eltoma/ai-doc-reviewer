@@ -11,6 +11,20 @@
 - 术语：`GLOSSARY.md`
 - 决策记录：`docs/adr/`
 
+## AI skill
+
+The npm package ships a Claude Code skill at `skills/ai-doc-reviewer/SKILL.md`.
+Install it into your user skills:
+
+```bash
+mkdir -p ~/.claude/skills
+cp -R "$(npm root -g)/ai-doc-reviewer/skills/ai-doc-reviewer" ~/.claude/skills/
+```
+
+Or copy the folder into a project's `.claude/skills/`. Then ask your AI session
+to open a Markdown document; the skill runs `ai-doc-reviewer open --json` and
+returns the URL from the CLI without constructing it itself.
+
 ## 开发
 
 要求 Node.js >= 22。
