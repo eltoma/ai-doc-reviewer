@@ -5,9 +5,12 @@ interface Props {
   count: number
   busy: boolean
   canCopy: boolean
+  remoteAvailable: boolean
+  remoteEnabled: boolean
   onFile: (file: File) => void
   onPaste: () => void
   onCopyReview: () => void
+  onToggleRemote: () => void
 }
 
 export function Toolbar({
@@ -15,9 +18,12 @@ export function Toolbar({
   count,
   busy,
   canCopy,
+  remoteAvailable,
+  remoteEnabled,
   onFile,
   onPaste,
   onCopyReview,
+  onToggleRemote,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -44,6 +50,16 @@ export function Toolbar({
       {docName ? <span className="toolbar__doc">{docName}</span> : null}
       <span className="toolbar__spacer" />
       {busy ? <span className="toolbar__busy">加载中…</span> : null}
+      {remoteAvailable ? (
+        <label className="toolbar__toggle">
+          <input
+            type="checkbox"
+            checked={remoteEnabled}
+            onChange={onToggleRemote}
+          />
+          远程图表
+        </label>
+      ) : null}
       <span className="toolbar__count">{count} 条批注</span>
       <button type="button" className="primary" disabled={!canCopy} onClick={onCopyReview}>
         复制 REVIEW.md

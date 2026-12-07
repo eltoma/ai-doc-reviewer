@@ -42,6 +42,17 @@ function selectionRect(range: Range): DOMRect {
   } as DOMRect
 }
 
+export function createBlockSelection(
+  source: string,
+  start: number,
+  end: number,
+  rect: DOMRect,
+): SelectionPending | null {
+  const anchor = createAnchor(source, start, end)
+  if (!anchor) return null
+  return { anchor, selectedText: '', rect }
+}
+
 export function captureSelection(
   root: Element,
   source: string,
