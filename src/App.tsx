@@ -19,8 +19,10 @@ import { PasteDialog } from './ui/PasteDialog'
 import { Sidebar, type AnnotationPatch } from './ui/Sidebar'
 import { Toolbar } from './ui/Toolbar'
 import { FileTree } from './ui/FileTree'
+import { MobileDrawer } from './ui/MobileDrawer'
 import { Outline } from './ui/Outline'
 import { StaticFileTree } from './ui/StaticFileTree'
+import { useIsMobile } from './ui/useIsMobile'
 import {
   fetchServerFile,
   loadServerEntry,
@@ -45,6 +47,7 @@ interface LoadedDoc {
 const KROKI_AVAILABLE = configuredKrokiEndpoint() !== null
 
 export default function App() {
+  const isMobile = useIsMobile()
   const [doc, setDoc] = useState<LoadedDoc | null>(null)
   const [html, setHtml] = useState('')
   const [pending, setPending] = useState<SelectionPending | null>(null)
@@ -57,6 +60,7 @@ export default function App() {
   const [staticFiles, setStaticFiles] = useState<Map<string, File> | null>(null)
   const [staticPaths, setStaticPaths] = useState<string[]>([])
   const [staticRootLabel, setStaticRootLabel] = useState('')
+  const [drawer, setDrawer] = useState<'files' | 'notes' | null>(null)
   const staticUrlsRef = useRef(new Map<File, string>())
   const [remoteEnabled, setRemoteEnabled] = useState(
     () =>
@@ -73,6 +77,14 @@ export default function App() {
       urls.clear()
     }
   }, [staticFiles])
+
+  useEffect(() => {
+    if (isMobile && (directory || staticFiles) && !doc) setDrawer('files')
+  }, [isMobile, directory, staticFiles, doc])
+
+  useEffect(() => {
+    if (isMobile && doc) setDrawer(null)
+  }, [doc?.contentHash, isMobile])
 
   const toggleRemote = useCallback(() => {
     setRemoteEnabled((previous) => {
@@ -195,6 +207,7 @@ export default function App() {
         const text = await file.text()
         await loadText(text, path)
         setActiveFile(path)
+        setDrawer(null)
       } catch (error) {
         setLoadError(error instanceof Error ? error.message : String(error))
       } finally {
@@ -231,6 +244,7 @@ export default function App() {
         const name = relativeToRoot(directory.root, payload.absolutePath)
         await loadText(payload.text, name, payload.absolutePath)
         setActiveFile(filePath)
+        setDrawer(null)
       } catch (error) {
         setLoadError(error instanceof Error ? error.message : String(error))
       } finally {
@@ -323,6 +337,22 @@ export default function App() {
   }
 
   const inDirectory = Boolean(directory || staticFiles)
+  const fileTreePane = directory ? (
+    <FileTree
+      root={directory.root}
+      label={directory.label}
+      activePath={activeFile}
+      onOpenFile={(path) => void openDirectoryFile(path)}
+    />
+  ) : staticFiles ? (
+    <StaticFileTree
+      label={staticRootLabel}
+      paths={staticPaths}
+      activePath={activeFile}
+      onOpenFile={(path) => void openStaticFile(path)}
+    />
+  ) : null
+
   const docPane = doc ? (
     <DocView
       key={doc.contentHash}
@@ -383,28 +413,14 @@ export default function App() {
 
       {directory || staticFiles ? (
         <div className="app__body app__body--directory">
-          {directory ? (
-            <FileTree
-              root={directory.root}
-              label={directory.label}
-              activePath={activeFile}
-              onOpenFile={(path) => void openDirectoryFile(path)}
-            />
-          ) : (
-            <StaticFileTree
-              label={staticRootLabel}
-              paths={staticPaths}
-              activePath={activeFile}
-              onOpenFile={(path) => void openStaticFile(path)}
-            />
-          )}
+          {!isMobile ? fileTreePane : null}
           {docPane}
-          <div className="rail">{railContent}</div>
+          {!isMobile ? <div className="rail">{railContent}</div> : null}
         </div>
       ) : doc ? (
         <div className="app__body">
           {docPane}
-          <div className="rail">{railContent}</div>
+          {!isMobile ? <div className="rail">{railContent}</div> : null}
         </div>
       ) : (
         <section className="empty">
@@ -448,9 +464,40 @@ export default function App() {
         </section>
       )}
 
+      {isMobile && (doc || inDirectory) ? (
+        <nav className="mobile-tabs" aria-label="移动端导航">
+          {inDirectory ? (
+            <button
+              type="button"
+              className={drawer === 'files' ? 'is-active' : ''}
+              onClick={() => setDrawer(drawer === 'files' ? null : 'files')}
+            >
+              文件
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={drawer === 'notes' ? 'is-active' : ''}
+            onClick={() => setDrawer(drawer === 'notes' ? null : 'notes')}
+          >
+            批注
+          </button>
+        </nav>
+      ) : null}
+
+      {isMobile && drawer ? (
+        <MobileDrawer
+          title={drawer === 'files' ? '文件' : '批注'}
+          onClose={() => setDrawer(null)}
+        >
+          {drawer === 'files' ? fileTreePane : railContent}
+        </MobileDrawer>
+      ) : null}
+
       {pending ? (
         <AnnotationBubble
           pending={pending}
+          autoFocus={!isMobile}
           onSubmit={handleSubmit}
           onCancel={cancelPending}
         />
