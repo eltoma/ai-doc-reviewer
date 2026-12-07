@@ -37,6 +37,15 @@ test('renders local diagrams with line-level anchors and resolves images', async
   await expect(
     page.locator('.adr-diagram[data-lang="mermaid"] > .adr-granularity'),
   ).toHaveText('行级锚定')
+  expect(
+    await page
+      .locator('.adr-diagram[data-lang="mermaid"] svg text')
+      .first()
+      .textContent(),
+  ).toContain('Start')
+  expect(
+    await page.locator('.adr-diagram[data-lang="dot"] svg text').count(),
+  ).toBeGreaterThan(0)
 
   await page
     .locator('.adr-diagram[data-lang="mermaid"] svg g.node[data-line]')

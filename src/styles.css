@@ -312,6 +312,8 @@ button.link-danger {
 .doc img {
   max-width: 100%;
   height: auto;
+  -webkit-touch-callout: none;
+  user-select: none;
 }
 
 .doc blockquote {
@@ -794,6 +796,7 @@ body {
   }
 
   button,
+  select,
   .chip,
   .tree__dir,
   .tree__file,

@@ -12,6 +12,25 @@ export interface ServerOptions {
   startedAt?: number
 }
 
+const LOCAL_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]'])
+
+const PAGE_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: http: https:",
+  "font-src 'self' data:",
+  "connect-src 'self' http: https:",
+  "media-src 'self' data: blob:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'none'",
+].join('; ')
+
+const ASSET_SVG_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+
 function sendJson(
   response: http.ServerResponse,
   status: number,
@@ -21,13 +40,27 @@ function sendJson(
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
   })
   response.end(JSON.stringify(payload))
 }
 
 function isAllowedHost(hostHeader: string | undefined): boolean {
   const host = (hostHeader ?? '').replace(/:\d+$/, '')
-  return host === '' || host === '127.0.0.1' || host === 'localhost' || host === '[::1]'
+  return host === '' || LOCAL_HOSTNAMES.has(host)
+}
+
+function isAllowedOrigin(originHeader: string | undefined): boolean {
+  if (!originHeader) return true
+  try {
+    const origin = new URL(originHeader)
+    return (
+      (origin.protocol === 'http:' || origin.protocol === 'https:') &&
+      LOCAL_HOSTNAMES.has(origin.hostname)
+    )
+  } catch {
+    return false
+  }
 }
 
 async function serveStatic(
@@ -79,6 +112,8 @@ async function serveStatic(
     'content-type': MIME_TYPES[extension] ?? 'application/octet-stream',
     'cache-control': extension === '.html' ? 'no-store' : 'public, max-age=3600',
     'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    ...(extension === '.html' ? { 'content-security-policy': PAGE_CSP } : {}),
   })
   response.end(buffer)
 }
@@ -93,6 +128,9 @@ export function createReviewServer(options: ServerOptions): http.Server {
     try {
       if (!isAllowedHost(request.headers.host)) {
         throw new HttpError(403, 'FORBIDDEN', '仅允许本机访问')
+      }
+      if (!isAllowedOrigin(request.headers.origin)) {
+        throw new HttpError(403, 'FORBIDDEN', '仅允许本机来源')
       }
       if (request.method !== 'GET') {
         throw new HttpError(405, 'METHOD_NOT_ALLOWED', '仅支持 GET')
@@ -125,7 +163,7 @@ export function createReviewServer(options: ServerOptions): http.Server {
           'cache-control': 'no-store',
           'x-content-type-options': 'nosniff',
           ...(asset.contentType === 'image/svg+xml'
-            ? { 'content-security-policy': "script-src 'none'" }
+            ? { 'content-security-policy': ASSET_SVG_CSP }
             : {}),
         })
         response.end(asset.buffer)

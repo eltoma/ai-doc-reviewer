@@ -18,7 +18,19 @@ describe('validateKrokiEndpoint', () => {
     expect(validateKrokiEndpoint(undefined)).toBeNull()
     expect(validateKrokiEndpoint('file:///etc/passwd')).toBeNull()
     expect(validateKrokiEndpoint('https://user:pass@kroki.internal')).toBeNull()
+    expect(validateKrokiEndpoint('https://kroki.internal/?redirect=x')).toBeNull()
+    expect(validateKrokiEndpoint('https://kroki.internal/#fragment')).toBeNull()
     expect(validateKrokiEndpoint('not a url')).toBeNull()
+  })
+
+  it('enforces a configured origin allowlist', () => {
+    expect(
+      validateKrokiEndpoint('https://kroki.internal', ['https://kroki.internal']),
+    ).toBe('https://kroki.internal')
+    expect(
+      validateKrokiEndpoint('https://elsewhere.example', ['https://kroki.internal']),
+    ).toBeNull()
+    expect(validateKrokiEndpoint('https://kroki.internal', [])).toBeNull()
   })
 })
 

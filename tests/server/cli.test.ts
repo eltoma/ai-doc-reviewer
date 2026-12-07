@@ -152,12 +152,15 @@ describe('cli', () => {
       ).stdout,
     ) as {
       ok: boolean
-      data: { instances: Array<{ pid: number; healthy: boolean }> }
+      data: Array<{ pid: number; port: number; startedAt: number; root: string }>
     }
     expect(status.ok).toBe(true)
+    expect(Array.isArray(status.data)).toBe(true)
     expect(
-      status.data.instances.some(
-        (instance) => instance.pid === opened.data.pid && instance.healthy,
+      status.data.some(
+        (instance) =>
+          instance.pid === opened.data.pid &&
+          instance.port === Number(new URL(opened.data.url).port),
       ),
     ).toBe(true)
 
@@ -221,10 +224,10 @@ describe('cli', () => {
     )
     const payload = JSON.parse(stdout) as {
       ok: boolean
-      data: { checks: Array<{ name: string; ok: boolean }> }
+      data: Array<{ name: string; ok: boolean }>
     }
     expect(payload.ok).toBe(true)
-    expect(payload.data.checks.map((check) => check.name)).toEqual([
+    expect(payload.data.map((check) => check.name)).toEqual([
       'node',
       'dist',
       'registry',

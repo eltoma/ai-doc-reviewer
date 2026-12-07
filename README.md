@@ -23,6 +23,16 @@ ai-doc-reviewer stop all
 - CLI 服务：`open` / `serve`；支持单文件与目录，相对图片由服务端解析。
 - 批注完成后用工具栏的「复制 REVIEW.md」复制当前文档的评审文件；目录模式切换文件逐个复制。
 
+远程图表（d2 / excalidraw）默认关闭，需在构建时显式配置内部 Kroki 端点：
+
+```bash
+VITE_ADR_KROKI_ENDPOINT=https://kroki.internal \
+VITE_ADR_KROKI_ALLOWED_ORIGINS=https://kroki.internal \
+npm run build
+```
+
+端点必须是 http(s)、无凭据、无 query/hash；配置了 `VITE_ADR_KROKI_ALLOWED_ORIGINS` 时只允许其中列出的来源。远程请求有 15 秒超时、拒绝重定向、仅接受 SVG 且上限 5MB。
+
 ### 评审契约
 
 REVIEW.md 包含 frontmatter（`schema`、`contentHash`、可选 `target.path`、`generator`）、可见的 `## 消费约定`，以及按文档序编号的 fenced JSON 批注块。消费方先校验记录行号处的 `quote`；不匹配再按 `quote` + `prefix`/`suffix` 搜索；仍失败必须报 orphan，不得猜测。

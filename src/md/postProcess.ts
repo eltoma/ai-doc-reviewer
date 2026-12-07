@@ -1,9 +1,12 @@
+import { resolveLocalAssetPath } from './assetPath'
 import { isDiagramLanguage, renderDiagram } from './diagrams'
+import { sanitizeSvg } from './sanitize'
 
 export interface PostProcessOptions {
   sourcePath?: string | undefined
   remoteEnabled: boolean
   assetResolver?: ((src: string) => string | null) | undefined
+  signal?: AbortSignal | undefined
 }
 
 function fenceSource(pre: HTMLPreElement): string {
@@ -50,6 +53,7 @@ async function processDiagrams(
   const fences = Array.from(root.querySelectorAll<HTMLPreElement>('pre[data-lang]'))
   await Promise.all(
     fences.map(async (pre) => {
+      if (options.signal?.aborted) return
       const language = pre.dataset.lang ?? ''
       if (!isDiagramLanguage(language)) return
       const bounds = lineBounds(pre)
@@ -59,6 +63,7 @@ async function processDiagrams(
         lineOffset: bounds.start,
         remoteEnabled: options.remoteEnabled,
       })
+      if (options.signal?.aborted) return
 
       if (!result) {
         const wrapper = document.createElement('div')
@@ -80,7 +85,7 @@ async function processDiagrams(
       container.dataset.lineEnd = String(bounds.end)
       container.dataset.lang = language
       container.dataset.granularity = result.lineLevel ? 'line' : 'block'
-      container.innerHTML = result.svg
+      container.innerHTML = sanitizeSvg(result.svg)
       container.appendChild(granularityBadge(result.lineLevel))
       container.appendChild(
         annotateButton(
@@ -94,31 +99,31 @@ async function processDiagrams(
   )
 }
 
-function resolveAssetPath(sourcePath: string, src: string): string | null {
-  try {
-    const docUrl = new URL(`file://${sourcePath}`)
-    return decodeURIComponent(new URL(src, docUrl).pathname)
-  } catch {
-    return null
-  }
-}
-
 async function processImages(
   root: HTMLElement,
   options: PostProcessOptions,
 ): Promise<void> {
   const images = Array.from(root.querySelectorAll<HTMLImageElement>('img'))
   for (const image of images) {
+    if (options.signal?.aborted) return
     const rawSrc = image.getAttribute('src') ?? ''
     if (!rawSrc) continue
     image.draggable = false
     image.loading = 'lazy'
 
-    const isAbsolute = /^(https?:|data:|blob:)/i.test(rawSrc)
+    if (/^(?:https?:)?\/\//i.test(rawSrc)) {
+      const placeholder = document.createElement('span')
+      placeholder.className = 'adr-image-missing'
+      placeholder.textContent = `[远程图片已跳过：${rawSrc}]`
+      image.replaceWith(placeholder)
+      continue
+    }
+
+    const isAbsolute = /^(data:|blob:)/i.test(rawSrc)
     if (!isAbsolute) {
       let resolvedUrl = options.assetResolver?.(rawSrc) ?? null
       if (!resolvedUrl && options.sourcePath) {
-        const resolved = resolveAssetPath(options.sourcePath, rawSrc)
+        const resolved = resolveLocalAssetPath(options.sourcePath, rawSrc)
         if (resolved) resolvedUrl = `/api/asset?path=${encodeURIComponent(resolved)}`
       }
       if (!resolvedUrl) {
@@ -131,6 +136,7 @@ async function processImages(
       image.src = resolvedUrl
     }
 
+    if (image.parentElement?.classList.contains('adr-image-wrap')) continue
     const carrier = image.closest('[data-line]')
     if (!carrier) continue
     const bounds = lineBounds(carrier)
@@ -144,7 +150,11 @@ async function processImages(
   }
 }
 
-/** Renders diagrams and resolves images after markdown HTML is mounted. */
+/**
+ * Renders diagrams and resolves images after markdown HTML is mounted.
+ * Callers must reset `root` to the raw rendered HTML before each run; the
+ * signal stops stale runs from mutating a newer document.
+ */
 export async function postProcessDocument(
   root: HTMLElement,
   options: PostProcessOptions,

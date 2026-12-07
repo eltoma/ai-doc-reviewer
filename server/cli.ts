@@ -208,18 +208,53 @@ async function commandOpen({ args, flags }: ParsedArgs): Promise<void> {
   )
 }
 
-async function commandServe({ flags }: ParsedArgs): Promise<void> {
-  const port = flags.has('port')
-    ? parsePort(String(flags.get('port')))
-    : await findPort(DEFAULT_PORT)
-  const server = createReviewServer({ version: VERSION })
+function listenServer(
+  server: ReturnType<typeof createReviewServer>,
+  port: number,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onError = (error: Error) => {
+      server.off('listening', onListening)
+      reject(error)
+    }
+    const onListening = () => {
+      server.off('error', onError)
+      resolve()
+    }
+    server.once('error', onError)
+    server.once('listening', onListening)
+    server.listen(port, '127.0.0.1')
+  })
+}
 
-  try {
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject)
-      server.listen(port, '127.0.0.1', () => resolve())
-    })
-  } catch {
+async function commandServe({ flags }: ParsedArgs): Promise<void> {
+  const explicitPort = flags.has('port')
+    ? parsePort(String(flags.get('port')))
+    : null
+  const attempts = explicitPort !== null ? 1 : PORT_ATTEMPTS
+  let server: ReturnType<typeof createReviewServer> | null = null
+  let port = explicitPort ?? DEFAULT_PORT
+
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const candidate = explicitPort ?? DEFAULT_PORT + attempt
+    const candidateServer = createReviewServer({ version: VERSION })
+    try {
+      await listenServer(candidateServer, candidate)
+      server = candidateServer
+      port = candidate
+      break
+    } catch (error) {
+      candidateServer.close()
+      if (
+        explicitPort !== null ||
+        (error as NodeJS.ErrnoException).code !== 'EADDRINUSE'
+      ) {
+        break
+      }
+    }
+  }
+
+  if (!server) {
     throw new CliError('SERVER_START_FAILED', `端口 ${port} 不可用`)
   }
 
@@ -251,7 +286,15 @@ async function commandStatus({ flags }: ParsedArgs): Promise<void> {
   const instances = await readInstances()
   const rows = []
   for (const instance of instances) {
-    rows.push({ ...instance, healthy: await isHealthy(instance.port) })
+    rows.push({
+      data: {
+        pid: instance.pid,
+        port: instance.port,
+        startedAt: instance.startedAt,
+        root: instance.root,
+      },
+      healthy: await isHealthy(instance.port),
+    })
   }
   const human =
     rows.length === 0
@@ -259,10 +302,10 @@ async function commandStatus({ flags }: ParsedArgs): Promise<void> {
       : rows
           .map(
             (row) =>
-              `${row.pid}  http://127.0.0.1:${row.port}/  ${row.healthy ? 'ok' : 'unhealthy'}`,
+              `${row.data.pid}  http://127.0.0.1:${row.data.port}/  ${row.healthy ? 'ok' : 'unhealthy'}`,
           )
           .join('\n')
-  printResult({ instances: rows }, human, flags)
+  printResult(rows.map((row) => row.data), human, flags)
 }
 
 async function moveInstancesToStop(args: string[]): Promise<Instance[]> {
@@ -342,7 +385,7 @@ async function commandDoctor({ flags }: ParsedArgs): Promise<void> {
   const human = checks
     .map((check) => `${check.ok ? '✓' : '✗'} ${check.name}: ${check.detail}`)
     .join('\n')
-  printResult({ checks }, human, flags, ok ? 0 : 1)
+  printResult(checks, human, flags, ok ? 0 : 1)
 }
 
 function printHelp(): void {

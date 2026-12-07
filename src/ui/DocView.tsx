@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import type { Annotation } from '../core/types'
 import { postProcessDocument } from '../md/postProcess'
+import { markAnnotations } from './marking'
 import { captureSelection, createBlockSelection, type SelectionPending } from './selection'
 
 interface Props {
@@ -63,36 +64,29 @@ export function DocView({
   useEffect(() => {
     const root = rootRef.current
     if (!root) return
-    let cancelled = false
-    postProcessDocument(root, { sourcePath, remoteEnabled, assetResolver })
+    const controller = new AbortController()
+    // React may re-render without resetting dangerouslySetInnerHTML, so start
+    // from the raw HTML every run; post-processing is a DOM transform.
+    root.innerHTML = html
+    postProcessDocument(root, {
+      sourcePath,
+      remoteEnabled,
+      assetResolver,
+      signal: controller.signal,
+    })
       .catch(() => undefined)
       .finally(() => {
-        if (!cancelled) setProcessed((value) => value + 1)
+        if (!controller.signal.aborted) setProcessed((value) => value + 1)
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
   }, [html, sourcePath, remoteEnabled, assetResolver])
 
-  const markAnnotations = useCallback(() => {
-    const root = rootRef.current
-    if (!root) return
-
-    for (const element of Array.from(root.querySelectorAll<Element>('[data-line]'))) {
-      const start = Number(element.getAttribute('data-line'))
-      const end = Number(element.getAttribute('data-line-end') ?? start)
-      const ids = annotations
-        .filter((annotation) => annotation.lines[0] <= end && annotation.lines[1] >= start)
-        .map((annotation) => annotation.id)
-      element.classList.toggle('adr-marked', ids.length > 0)
-      if (ids.length > 0) element.setAttribute('data-annotation-ids', ids.join(' '))
-      else element.removeAttribute('data-annotation-ids')
-    }
-  }, [annotations])
-
   useEffect(() => {
-    markAnnotations()
-  }, [html, processed, markAnnotations])
+    const root = rootRef.current
+    if (root) markAnnotations(root, annotations)
+  }, [html, processed, annotations])
 
   function blockPending(element: Element): SelectionPending | null {
     const start = Number(

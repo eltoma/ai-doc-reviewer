@@ -37,6 +37,21 @@ export function createMarkdownRenderer(highlighter?: Highlighter): MarkdownItIns
     return `<pre${self.renderAttrs(token)}><code>${md.utils.escapeHtml(token.content)}</code></pre>\n`
   }
 
+  // Remote document images are out of scope (ADR-0013). Do not emit an <img>,
+  // otherwise the browser starts fetching before post-processing can react.
+  md.renderer.rules.image = (tokens, idx, options, env, self) => {
+    const token = tokens[idx]!
+    const src = String(token.attrGet('src') ?? '')
+    if (/^(?:https?:)?\/\//i.test(src)) {
+      return `<span class="adr-image-missing">[远程图片已跳过：${md.utils.escapeHtml(src)}]</span>`
+    }
+    token.attrSet(
+      'alt',
+      self.renderInlineAsText(token.children ?? [], options, env),
+    )
+    return self.renderToken(tokens, idx, options)
+  }
+
   return md
 }
 

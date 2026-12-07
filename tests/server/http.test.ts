@@ -72,11 +72,18 @@ describe('review server', () => {
     expect(payload.error.code).toBe('NOT_FOUND')
   })
 
-  it('serves static assets and SPA fallback', async () => {
+  it('serves static assets and SPA fallback with a page CSP', async () => {
     const index = await fetch(`${base()}/`)
     expect(await index.text()).toContain('app')
+    expect(index.headers.get('content-security-policy')).toContain(
+      "script-src 'self' 'wasm-unsafe-eval'",
+    )
+    expect(index.headers.get('content-security-policy')).toContain(
+      "frame-ancestors 'none'",
+    )
     const asset = await fetch(`${base()}/app.js`)
     expect(await asset.text()).toBe('console.log(1)')
+    expect(asset.headers.get('content-security-policy')).toBeNull()
     const fallback = await fetch(`${base()}/some/route`)
     expect(await fallback.text()).toContain('app')
   })
@@ -99,5 +106,43 @@ describe('review server', () => {
       request.end()
     })
     expect(status).toBe(403)
+  })
+
+  it('rejects a non-local Origin header', async () => {
+    const status = await new Promise<number>((resolve, reject) => {
+      const request = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/api/health',
+          headers: { origin: 'https://evil.example' },
+        },
+        (response) => {
+          response.resume()
+          resolve(response.statusCode ?? 0)
+        },
+      )
+      request.on('error', reject)
+      request.end()
+    })
+    expect(status).toBe(403)
+
+    const allowed = await new Promise<number>((resolve, reject) => {
+      const request = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/api/health',
+          headers: { origin: 'http://127.0.0.1:5173' },
+        },
+        (response) => {
+          response.resume()
+          resolve(response.statusCode ?? 0)
+        },
+      )
+      request.on('error', reject)
+      request.end()
+    })
+    expect(allowed).toBe(200)
   })
 })

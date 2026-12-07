@@ -202,7 +202,7 @@ generator: ai-doc-reviewer@<version>
 - 统一信封：成功 `{ "ok": true, "data": { … } }`；失败 `{ "ok": false, "error": { "code": "…", "message": "…" } }`，非 0 退出码。
 - `open.data`：`url`、`reused`、`pid`；`url` 是唯一入口，skill 不得自行拼接。
 - `status.data`：实例列表（`pid`、`port`、`startedAt`、`root`）。
-- `doctor.data`：检查项数组（`name`、`ok`、`detail`）。
+- `doctor.data`：检查项数组（`name`、`ok`、`detail`）；自检项失败时仍返回该数组，进程退出码为 1，表示"命令执行成功但环境未通过"。
 - 稳定错误码：`FILE_NOT_FOUND`、`NOT_MARKDOWN`、`TOO_LARGE`、`SERVER_START_FAILED`、`INSTANCE_CONFLICT`、`INVALID_ARGS` 等。
 
 ## 10. 渲染
@@ -210,7 +210,9 @@ generator: ai-doc-reviewer@<version>
 - Markdown：markdown-it，`html: false`，禁内嵌 HTML。
 - 行号：token 层注入 `data-line` / `data-line-end`；KaTeX `math_block` 与 Shiki fence 覆写渲染器补行号；图表替换后搬运行号。
 - 代码高亮：Shiki；公式：KaTeX。
-- 图表：mermaid 本地；graphviz `@viz-js/viz`；plantuml `@plantuml/core` 懒加载；d2/excalidraw 仅显式配置内部 kroki 端点且用户开启"远程图表"开关时外发，端点校验 fail-closed（非 http(s)、带凭据、不在允许范围一律拒绝）。
+- 图表：mermaid 本地；graphviz `@viz-js/viz`；plantuml `@plantuml/core` 懒加载；d2/excalidraw 仅显式配置内部 kroki 端点且用户开启"远程图表"开关时外发，端点校验 fail-closed（非 http(s)、带凭据、带 query/hash、不在允许范围一律拒绝；`VITE_ADR_KROKI_ALLOWED_ORIGINS` 可进一步限定来源）。远程请求 15s 超时、拒绝重定向、仅接受 `image/svg+xml`、上限 5MB。
+- 所有渲染出的图表 SVG 在插入 DOM 前经 DOMPurify 清洗（脚本、事件属性、`javascript:` URL 移除）；Mermaid 以 `htmlLabels: false` 输出 `<text>` 标签，避免不可清洗的 `foreignObject` HTML。
+- 远程图片（`http(s)://`、协议相对 URL）不生成 `<img>`，渲染为"远程图片已跳过"占位，避免浏览器发起未声明的外发请求。
 - 失败降级为源码块，不阻塞其他块。
 - 构建关闭 JS 压缩（`build.minify: false`）：Vite 8 默认 oxc minify 会改写 TeaVM（PlantUML）标签；保留回归测试。
 - 非 secure context 下 crypto 降级：`crypto.subtle` → `js-sha256`；随机 id 三级兜底。
@@ -219,11 +221,12 @@ generator: ai-doc-reviewer@<version>
 
 - 被评审文件只读，绝不回写。
 - 文件读取：`resolve` 消 `../` → `realpath` 防符号链接穿越 → 扩展名白名单（`.md/.markdown/.mdown/.txt`）→ 8MB 上限 → 严格 UTF-8。
-- 图片：扩展名白名单（png/jpg/jpeg/gif/svg/webp/avif/ico）+ 同套 realpath/大小校验；SVG 响应加 `Content-Security-Policy: script-src 'none'`。
-- 目录枚举：realpath + 符号链接环检测 + 文件数上限 2000。
-- 静态托管拒绝含 `..` 的路径。
-- 服务只绑 `127.0.0.1`；本期不做 token / 跨机。
-- 建议增加 Host/Origin 校验，防 DNS rebinding 与 CSRF（实现建议）。
+- 图片：扩展名白名单（png/jpg/jpeg/gif/svg/webp/avif/ico）+ 同套 realpath/大小校验；SVG 响应加 `Content-Security-Policy: default-src 'none'`。
+- 目录枚举：realpath + 文件数上限 2000；UI 按需加载子目录，不做递归遍历，因此符号链接不会形成遍历环。
+- 静态托管拒绝含 `..` 的路径；页面 HTML 响应带 CSP（`script-src 'self' 'wasm-unsafe-eval'`、禁 object/frame，允许内联样式与远程图片/图表连接）。
+- 浏览器选择的文件与目录输入同样校验扩展名、8MB 上限和严格 UTF-8。
+- 服务只绑 `127.0.0.1`；Host 与 Origin 均只接受本机来源（防 DNS rebinding 与 CSRF）；本期不做 token / 跨机（见 ADR-0006）。
+- `/api/file`、`/api/asset`、`/api/dir` 只读且仅服务当前用户可读的路径；这是本地评审工具的设计边界，跨机与 token 校验留待二期。
 
 ## 12. AI skill
 

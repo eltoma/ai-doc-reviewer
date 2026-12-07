@@ -1,4 +1,5 @@
 import { annotateMermaidSvg, parseFlowchartSource } from './mermaidMap'
+import { sanitizeSvg } from './sanitize'
 
 export interface DiagramResult {
   svg: string
@@ -24,13 +25,42 @@ export function isDiagramLanguage(language: string): boolean {
   return DIAGRAM_LANGUAGES.has(language.toLowerCase())
 }
 
-/** Fail-closed endpoint validation: http(s), no credentials. */
-export function validateKrokiEndpoint(value: string | undefined): string | null {
+function normalizeOrigin(value: string): string | null {
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+    if (url.username || url.password) return null
+    return url.origin
+  } catch {
+    return null
+  }
+}
+
+function configuredKrokiAllowedOrigins(): string[] | null {
+  const raw: string | undefined = import.meta.env.VITE_ADR_KROKI_ALLOWED_ORIGINS
+  if (raw === undefined) return null
+  return raw
+    .split(',')
+    .map((entry: string) => normalizeOrigin(entry.trim()))
+    .filter((origin): origin is string => origin !== null)
+}
+
+/**
+ * Fail-closed endpoint validation: http(s), no credentials, no query/hash,
+ * and inside the explicit allowlist when one is configured. A configured but
+ * invalid/empty allowlist rejects every endpoint.
+ */
+export function validateKrokiEndpoint(
+  value: string | undefined,
+  allowedOrigins: readonly string[] | null = null,
+): string | null {
   if (!value) return null
   try {
     const url = new URL(value)
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
     if (url.username || url.password) return null
+    if (url.search || url.hash) return null
+    if (allowedOrigins !== null && !allowedOrigins.includes(url.origin)) return null
     return url.toString().replace(/\/+$/, '')
   } catch {
     return null
@@ -38,7 +68,10 @@ export function validateKrokiEndpoint(value: string | undefined): string | null 
 }
 
 export function configuredKrokiEndpoint(): string | null {
-  return validateKrokiEndpoint(import.meta.env.VITE_ADR_KROKI_ENDPOINT)
+  return validateKrokiEndpoint(
+    import.meta.env.VITE_ADR_KROKI_ENDPOINT,
+    configuredKrokiAllowedOrigins(),
+  )
 }
 
 export interface PreparedPlantUml {
@@ -145,7 +178,7 @@ async function renderPlantUml(
   })
 
   const holder = document.createElement('div')
-  holder.innerHTML = svg
+  holder.innerHTML = sanitizeSvg(svg)
   const svgElement = holder.querySelector('svg')
   if (!svgElement) return null
 
@@ -177,14 +210,18 @@ async function renderMermaid(
   mermaidModule ??= import('mermaid')
   const mermaid = (await mermaidModule).default
   if (!mermaidInitialized) {
-    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' })
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      htmlLabels: false,
+    })
     mermaidInitialized = true
   }
 
   diagramCounter += 1
   const { svg } = await mermaid.render(`adr-diagram-${diagramCounter}`, source)
   const holder = document.createElement('div')
-  holder.innerHTML = svg
+  holder.innerHTML = sanitizeSvg(svg)
   const svgElement = holder.querySelector('svg')
   if (!svgElement) return null
 
@@ -231,7 +268,7 @@ async function renderGraphviz(
   const viz = await getViz()
   const svg = viz.renderString(injectDotIds(source, offset), { format: 'svg' })
   const holder = document.createElement('div')
-  holder.innerHTML = svg
+  holder.innerHTML = sanitizeSvg(svg)
   const svgElement = holder.querySelector('svg')
   if (!svgElement) return null
 
@@ -261,6 +298,9 @@ async function deflateBase64Url(source: string): Promise<string | null> {
   return toBase64Url(new Uint8Array(buffer))
 }
 
+const REMOTE_TIMEOUT_MS = 15_000
+const REMOTE_MAX_BYTES = 5 * 1024 * 1024
+
 async function renderRemote(
   type: string,
   source: string,
@@ -272,9 +312,24 @@ async function renderRemote(
   const encoded = await deflateBase64Url(source)
   if (!encoded) return null
   try {
-    const response = await fetch(`${endpoint}/${type}/svg/${encoded}`)
+    const response = await fetch(`${endpoint}/${type}/svg/${encoded}`, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(REMOTE_TIMEOUT_MS),
+    })
     if (!response.ok) return null
-    return { svg: await response.text(), lineLevel: false }
+    const mediaType = response.headers
+      .get('content-type')
+      ?.split(';')[0]
+      ?.trim()
+      .toLowerCase()
+    if (mediaType !== 'image/svg+xml') return null
+    const declaredLength = Number(response.headers.get('content-length'))
+    if (Number.isFinite(declaredLength) && declaredLength > REMOTE_MAX_BYTES) {
+      return null
+    }
+    const svg = await response.text()
+    if (svg.length > REMOTE_MAX_BYTES) return null
+    return { svg: sanitizeSvg(svg), lineLevel: false }
   } catch {
     return null
   }
