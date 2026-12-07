@@ -18,7 +18,7 @@ const PAGE_CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: http: https:",
+  "img-src 'self' data: blob:",
   "font-src 'self' data:",
   "connect-src 'self' http: https:",
   "media-src 'self' data: blob:",
@@ -47,7 +47,7 @@ function sendJson(
 
 function isAllowedHost(hostHeader: string | undefined): boolean {
   const host = (hostHeader ?? '').replace(/:\d+$/, '')
-  return host === '' || LOCAL_HOSTNAMES.has(host)
+  return LOCAL_HOSTNAMES.has(host)
 }
 
 function isAllowedOrigin(originHeader: string | undefined): boolean {

@@ -86,6 +86,14 @@ async function processDiagrams(
       container.dataset.lang = language
       container.dataset.granularity = result.lineLevel ? 'line' : 'block'
       container.innerHTML = sanitizeSvg(result.svg)
+      if (!result.lineLevel) {
+        // A partial mapping must behave as one block: inner line attributes
+        // would otherwise offer line-level anchors despite the block badge.
+        for (const element of Array.from(container.querySelectorAll('[data-line]'))) {
+          element.removeAttribute('data-line')
+          element.removeAttribute('data-line-end')
+        }
+      }
       container.appendChild(granularityBadge(result.lineLevel))
       container.appendChild(
         annotateButton(

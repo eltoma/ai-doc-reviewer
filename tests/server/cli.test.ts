@@ -16,18 +16,24 @@ function env(): NodeJS.ProcessEnv {
   return { ...process.env, AI_DOC_REVIEWER_REGISTRY_DIR: registryDirectory }
 }
 
-async function runCli(args: string[]): Promise<{
+async function runCli(
+  args: string[],
+  overrides: NodeJS.ProcessEnv = {},
+): Promise<{
   exitCode: number
   payload: {
     ok?: boolean
-    data?: Record<string, unknown>
+    data?: Record<string, unknown> & {
+      stopped?: number[]
+      unhealthy?: number[]
+    }
     error?: { code?: string }
   }
 }> {
   try {
     const { stdout } = await execFileAsync(process.execPath, [cli, ...args], {
       cwd: process.cwd(),
-      env: env(),
+      env: { ...env(), ...overrides },
     })
     return { exitCode: 0, payload: JSON.parse(stdout) }
   } catch (error) {
@@ -58,7 +64,7 @@ afterAll(async () => {
   await rm(directory, { recursive: true, force: true })
 })
 
-describe('cli', () => {
+describe('cli', { timeout: 20_000 }, () => {
   it('opens a document and returns a JSON envelope', async () => {
     const { stdout } = await execFileAsync(
       process.execPath,
@@ -252,11 +258,32 @@ describe('cli', () => {
     const result = await runCli(['stop', String(process.pid), '--json'])
     expect(result.payload.ok).toBe(true)
     expect(result.payload.data?.stopped).toEqual([])
+    expect(result.payload.data?.unhealthy).toEqual([process.pid])
+    expect(result.exitCode).toBe(1)
 
+    // The live-but-unverifiable entry is kept rather than silently forgotten.
     const registry = JSON.parse(
       await readFile(path.join(registryDirectory, 'instances.json'), 'utf8'),
-    ) as unknown[]
-    expect(registry).toEqual([])
+    ) as Array<{ pid: number }>
+    expect(registry.map((entry) => entry.pid)).toEqual([process.pid])
+    await writeFile(path.join(registryDirectory, 'instances.json'), '[]')
+  })
+
+  it('fails open instead of orphaning a server when registration fails', async () => {
+    const brokenRegistry = path.join(directory, 'broken-registry')
+    await mkdir(path.join(brokenRegistry, 'instances.json'), { recursive: true })
+
+    const result = await runCli(['open', documentPath, '--json', '--no-open'], {
+      AI_DOC_REVIEWER_REGISTRY_DIR: brokenRegistry,
+    })
+    expect(result.exitCode).toBe(1)
+    expect(result.payload.ok).toBe(false)
+    expect(result.payload.error?.code).toBe('SERVER_START_FAILED')
+
+    const status = await runCli(['status', '--json'], {
+      AI_DOC_REVIEWER_REGISTRY_DIR: brokenRegistry,
+    })
+    expect(status.payload.data).toEqual([])
   })
 
   it('reports invalid arguments as a stable error code', async () => {

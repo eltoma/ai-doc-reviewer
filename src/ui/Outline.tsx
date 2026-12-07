@@ -1,3 +1,5 @@
+import { scrollBehavior } from './scroll'
+
 export interface Heading {
   level: number
   text: string
@@ -45,7 +47,7 @@ export function Outline({ source }: { source: string }) {
                 const target = document.querySelector<HTMLElement>(
                   `[data-line="${heading.line}"]`,
                 )
-                target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                target?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
               }}
             >
               {heading.text}

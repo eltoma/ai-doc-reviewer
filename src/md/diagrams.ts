@@ -327,8 +327,35 @@ async function renderRemote(
     if (Number.isFinite(declaredLength) && declaredLength > REMOTE_MAX_BYTES) {
       return null
     }
-    const svg = await response.text()
-    if (svg.length > REMOTE_MAX_BYTES) return null
+    if (!response.body) return null
+
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+      total += value.byteLength
+      if (total > REMOTE_MAX_BYTES) {
+        await reader.cancel().catch(() => undefined)
+        return null
+      }
+      chunks.push(value)
+    }
+
+    const bytes = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    let svg: string
+    try {
+      svg = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    } catch {
+      return null
+    }
     return { svg: sanitizeSvg(svg), lineLevel: false }
   } catch {
     return null

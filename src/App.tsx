@@ -18,6 +18,7 @@ import { CopyDialog } from './ui/CopyDialog'
 import { DocView } from './ui/DocView'
 import { readLocalTextFile } from './ui/fileText'
 import { findAnnotationCarrier } from './ui/marking'
+import { scrollBehavior } from './ui/scroll'
 import { PasteDialog } from './ui/PasteDialog'
 import { Sidebar, type AnnotationPatch } from './ui/Sidebar'
 import { Toolbar } from './ui/Toolbar'
@@ -48,14 +49,6 @@ interface LoadedDoc {
 }
 
 const KROKI_AVAILABLE = configuredKrokiEndpoint() !== null
-
-function scrollBehavior(): ScrollBehavior {
-  return typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ? 'auto'
-    : 'smooth'
-}
 
 export default function App() {
   const isMobile = useIsMobile()
@@ -215,6 +208,8 @@ export default function App() {
 
   const handleStaticDirectory = useCallback((files: FileList) => {
     actionIdRef.current += 1
+    // Invalidate an in-flight loadText hash before replacing the source.
+    loadIdRef.current += 1
     const collected = collectStaticFiles(files)
     setStaticFiles(collected.files)
     setStaticPaths(collected.markdownPaths)

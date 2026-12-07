@@ -73,6 +73,7 @@ generator: ai-doc-reviewer@<version>
 3. 不匹配时在原文中搜索 `quote`，用 `prefix`/`suffix` 消歧；仍无法唯一定位则报 orphan（批注 ID + 原因），**不得猜测**。
 4. 按 `type` 处理：`fix` 必改；`question` 回答/说明；`suggestion` 可采纳（`replacement` 为建议文本）；`highlight` 标记，无需修改。
 5. 同一行可能有多条批注；用 `selectedText` 与 `comment` 辅助区分，但定位以 `quote` 为准。
+6. `quote` 与 `contentHash` 基于规范化原文：UTF-8 解码、去除 BOM、CRLF/CR 统一为 LF；校验前先做同样处理。
 
 ### 4.3 批注块【契约】
 
@@ -203,6 +204,7 @@ generator: ai-doc-reviewer@<version>
 - `open.data`：`url`、`reused`、`pid`；`url` 是唯一入口，skill 不得自行拼接。
 - `status.data`：实例列表（`pid`、`port`、`startedAt`、`root`）。
 - `doctor.data`：检查项数组（`name`、`ok`、`detail`）；自检项失败时仍返回该数组，进程退出码为 1，表示"命令执行成功但环境未通过"。
+- `stop.data`：`stopped` 数组；若存在存活但无法验证进程身份的实例，额外返回 `unhealthy`，保留其注册并以退出码 1 报错，不静默删除。
 - 稳定错误码：`FILE_NOT_FOUND`、`NOT_MARKDOWN`、`TOO_LARGE`、`SERVER_START_FAILED`、`INSTANCE_CONFLICT`、`INVALID_ARGS` 等。
 
 ## 10. 渲染
@@ -227,6 +229,7 @@ generator: ai-doc-reviewer@<version>
 - 浏览器选择的文件与目录输入同样校验扩展名、8MB 上限和严格 UTF-8。
 - 服务只绑 `127.0.0.1`；Host 与 Origin 均只接受本机来源（防 DNS rebinding 与 CSRF）；本期不做 token / 跨机（见 ADR-0006）。
 - `/api/file`、`/api/asset`、`/api/dir` 只读且仅服务当前用户可读的路径；这是本地评审工具的设计边界，跨机与 token 校验留待二期。
+- 实例注册目录拒绝符号链接与非当前用户所有；锁文件记录持有者 PID，仅在持有者已退出或超时后回收，释放前校验所有权。`open` 在锁内等待服务完成注册后才返回成功；注册失败或注册不可见时终止子进程并报错，不留未注册实例。`stop`/`restart` 仅在健康检查 PID 或 OS 启动时间匹配时发送信号；存活但无法验证的实例保留注册并报错，不静默遗忘。
 
 ## 12. AI skill
 

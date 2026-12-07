@@ -819,6 +819,12 @@ body {
   .outline__item {
     min-height: 38px;
   }
+
+  /* WebKit ignores min-height/padding once a select has an author border. */
+  select {
+    height: 38px;
+    padding: 0 8px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

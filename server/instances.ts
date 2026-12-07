@@ -9,6 +9,8 @@ export interface Instance {
   startedAt: number
   root: string
   version: string
+  /** OS start time, used to prove a PID still belongs to our process. */
+  procStart?: string
 }
 
 export function registryDirectory(): string {
@@ -23,7 +25,7 @@ export function registryPath(): string {
   return path.join(registryDirectory(), 'instances.json')
 }
 
-async function ensureRegistryDirectory(): Promise<void> {
+export async function ensureRegistryDirectory(): Promise<void> {
   const directory = registryDirectory()
   await fs.mkdir(directory, { recursive: true, mode: 0o700 })
   const stat = await fs.lstat(directory)
@@ -63,11 +65,12 @@ function isInstance(value: unknown): value is Instance {
     typeof item.port === 'number' &&
     typeof item.startedAt === 'number' &&
     typeof item.root === 'string' &&
-    typeof item.version === 'string'
+    typeof item.version === 'string' &&
+    (item.procStart === undefined || typeof item.procStart === 'string')
   )
 }
 
-export async function readInstances(): Promise<Instance[]> {
+async function readAllInstances(): Promise<Instance[]> {
   let raw: string
   try {
     raw = await fs.readFile(registryPath(), 'utf8')
@@ -82,11 +85,22 @@ export async function readInstances(): Promise<Instance[]> {
     return []
   }
   if (!Array.isArray(parsed)) return []
+  return parsed.filter(isInstance)
+}
 
-  const all = parsed.filter(isInstance)
-  const live = all.filter((instance) => isProcessAlive(instance.pid))
-  if (live.length !== all.length) await writeInstances(live)
-  return live
+export async function readInstances(): Promise<Instance[]> {
+  // Pure read: pruning here would race with add/remove, which do their
+  // read-modify-write under the registry lock.
+  return (await readAllInstances()).filter((instance) => isProcessAlive(instance.pid))
+}
+
+export async function pruneDeadInstances(): Promise<void> {
+  await ensureRegistryDirectory()
+  await withLock(path.join(registryDirectory(), 'registry.lock'), async () => {
+    const all = await readAllInstances()
+    const live = all.filter((instance) => isProcessAlive(instance.pid))
+    if (live.length !== all.length) await writeInstances(live)
+  })
 }
 
 export async function writeInstances(instances: Instance[]): Promise<void> {
@@ -94,7 +108,12 @@ export async function writeInstances(instances: Instance[]): Promise<void> {
   const target = registryPath()
   const temp = `${target}.${process.pid}.${Date.now()}.tmp`
   await fs.writeFile(temp, JSON.stringify(instances, null, 2), { mode: 0o600 })
-  await fs.rename(temp, target)
+  try {
+    await fs.rename(temp, target)
+  } catch (error) {
+    await fs.unlink(temp).catch(() => undefined)
+    throw error
+  }
   await fs.chmod(target, 0o600).catch(() => undefined)
 }
 

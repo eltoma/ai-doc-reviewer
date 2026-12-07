@@ -19,6 +19,20 @@ describe('sanitizeSvg', () => {
     expect(clean).toContain('safe label')
   })
 
+  it('removes remote image/use references but keeps fragments and data URLs', () => {
+    const clean = sanitizeSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+        <image href="https://tracker.example/pixel.png"></image>
+        <use xlink:href="https://tracker.example/icon.svg#x"></use>
+        <use href="#local-symbol"></use>
+        <image href="data:image/png;base64,AA"></image>
+      </svg>
+    `)
+    expect(clean).not.toContain('tracker.example')
+    expect(clean).toContain('href="#local-symbol"')
+    expect(clean).toContain('data:image/png;base64,AA')
+  })
+
   it('drops foreignObject HTML, the vector DOMPurify cannot sanitize as SVG', () => {
     const clean = sanitizeSvg(`
       <svg xmlns="http://www.w3.org/2000/svg">

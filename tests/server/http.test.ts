@@ -81,6 +81,9 @@ describe('review server', () => {
     expect(index.headers.get('content-security-policy')).toContain(
       "frame-ancestors 'none'",
     )
+    expect(index.headers.get('content-security-policy')).toContain(
+      "img-src 'self' data: blob:",
+    )
     const asset = await fetch(`${base()}/app.js`)
     expect(await asset.text()).toBe('console.log(1)')
     expect(asset.headers.get('content-security-policy')).toBeNull()

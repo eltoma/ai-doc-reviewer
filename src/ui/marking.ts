@@ -65,9 +65,16 @@ export function markAnnotations(
       const candidate = ranges.get(element)!
       return candidate[0] === range[0] && candidate[1] === range[1]
     })
-    const chosen =
+    const deepestExact =
       exact.length > 0
-        ? exact
+        ? exact.filter(
+            (element) =>
+              !exact.some((other) => other !== element && element.contains(other)),
+          )
+        : []
+    const chosen =
+      deepestExact.length > 0
+        ? deepestExact
         : intersecting.filter(
             (element) =>
               !intersecting.some(

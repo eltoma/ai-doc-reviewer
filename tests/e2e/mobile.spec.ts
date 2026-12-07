@@ -34,6 +34,8 @@ test('mobile: drawer, no focus steal, touch targets, and no horizontal scroll', 
   await page.getByRole('button', { name: '提交' }).click()
   await page.getByRole('button', { name: '批注' }).click()
   await expect(page.locator('.mobile-drawer .card__comment')).toHaveValue('移动端批注')
+  const selectBox = await page.locator('.card__type-select').boundingBox()
+  expect(selectBox?.height ?? 0).toBeGreaterThanOrEqual(38)
 })
 
 test('mobile directory opens the file drawer initially and closes after selection', async ({

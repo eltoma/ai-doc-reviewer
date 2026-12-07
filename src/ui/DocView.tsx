@@ -128,6 +128,14 @@ export function DocView({
 
     const diagram = target.closest('.adr-diagram')
     if (diagram) {
+      if (diagram.getAttribute('data-granularity') === 'block') {
+        const pending = blockPending(diagram)
+        if (pending) {
+          event.preventDefault()
+          onBlockSelection(pending)
+          return
+        }
+      }
       const carrier = target.closest('[data-line]')
       if (carrier && carrier !== diagram) {
         const pending = blockPending(carrier)

@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
 const LOCK_TIMEOUT_MS = 10_000
-const STALE_LOCK_MS = 15_000
+const LOCK_STALE_MS = 120_000
 
 export class LockTimeoutError extends Error {
   readonly code = 'INSTANCE_CONFLICT'
@@ -10,6 +10,26 @@ export class LockTimeoutError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'LockTimeoutError'
+  }
+}
+
+async function holderIsAlive(lockFile: string): Promise<boolean> {
+  let raw: string
+  try {
+    raw = await fs.readFile(lockFile, 'utf8')
+  } catch {
+    return false
+  }
+  const pid = Number(raw.trim())
+  if (!Number.isInteger(pid) || pid <= 0) {
+    // An empty/partially written lock is likely being created right now.
+    return true
+  }
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -22,13 +42,21 @@ async function acquire(lockFile: string): Promise<() => Promise<void>> {
       await handle.writeFile(String(process.pid))
       await handle.close()
       return async () => {
-        await fs.unlink(lockFile).catch(() => undefined)
+        // Only remove the lock if it is still ours; a stale steal may have
+        // installed a new holder.
+        try {
+          const raw = await fs.readFile(lockFile, 'utf8')
+          if (Number(raw.trim()) === process.pid) await fs.unlink(lockFile)
+        } catch {
+          // best effort
+        }
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      const alive = await holderIsAlive(lockFile)
       try {
         const stat = await fs.stat(lockFile)
-        if (Date.now() - stat.mtimeMs > STALE_LOCK_MS) {
+        if (!alive || Date.now() - stat.mtimeMs > LOCK_STALE_MS) {
           await fs.unlink(lockFile).catch(() => undefined)
           continue
         }
