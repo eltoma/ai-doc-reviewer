@@ -10,6 +10,7 @@ interface Props {
   annotations: Annotation[]
   sourcePath?: string | undefined
   remoteEnabled: boolean
+  assetResolver?: ((src: string) => string | null) | undefined
   onSelection: (pending: SelectionPending) => void
   onBlockSelection: (pending: SelectionPending) => void
   onAnnotationClick: (id: string) => void
@@ -21,6 +22,7 @@ export function DocView({
   annotations,
   sourcePath,
   remoteEnabled,
+  assetResolver,
   onSelection,
   onBlockSelection,
   onAnnotationClick,
@@ -62,7 +64,7 @@ export function DocView({
     const root = rootRef.current
     if (!root) return
     let cancelled = false
-    postProcessDocument(root, { sourcePath, remoteEnabled })
+    postProcessDocument(root, { sourcePath, remoteEnabled, assetResolver })
       .catch(() => undefined)
       .finally(() => {
         if (!cancelled) setProcessed((value) => value + 1)
@@ -70,7 +72,7 @@ export function DocView({
     return () => {
       cancelled = true
     }
-  }, [html, sourcePath, remoteEnabled])
+  }, [html, sourcePath, remoteEnabled, assetResolver])
 
   const markAnnotations = useCallback(() => {
     const root = rootRef.current
