@@ -1,0 +1,103 @@
+import { execFile } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { promisify } from 'node:util'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+const execFileAsync = promisify(execFile)
+const cli = path.resolve('bin/ai-doc-reviewer.js')
+
+let directory: string
+let documentPath: string
+let registryDirectory: string
+
+function env(): NodeJS.ProcessEnv {
+  return { ...process.env, AI_DOC_REVIEWER_REGISTRY_DIR: registryDirectory }
+}
+
+beforeAll(async () => {
+  directory = await mkdtemp(path.join(os.tmpdir(), 'adr-cli-'))
+  documentPath = path.join(directory, 'doc.md')
+  registryDirectory = path.join(directory, 'registry')
+  await writeFile(documentPath, '# CLI Doc\n')
+})
+
+afterAll(async () => {
+  try {
+    await execFileAsync(process.execPath, [cli, 'stop', 'all', '--json'], {
+      cwd: process.cwd(),
+      env: env(),
+    })
+  } catch {
+    // best effort
+  }
+  await rm(directory, { recursive: true, force: true })
+})
+
+describe('cli', () => {
+  it('opens a document and returns a JSON envelope', async () => {
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      [cli, 'open', documentPath, '--json', '--no-open'],
+      { cwd: process.cwd(), env: env() },
+    )
+    const payload = JSON.parse(stdout) as {
+      ok: boolean
+      data: { url: string; pid: number; reused: boolean }
+    }
+    expect(payload.ok).toBe(true)
+    expect(payload.data.url).toContain('http://127.0.0.1:')
+    expect(payload.data.reused).toBe(false)
+
+    const health = await fetch(`${payload.data.url.replace(/\?.*$/, '')}api/health`)
+    expect(health.status).toBe(200)
+
+    const fileUrl = `${payload.data.url.replace(/\?.*$/, '')}api/file?path=${encodeURIComponent(documentPath)}`
+    const filePayload = (await (await fetch(fileUrl)).json()) as {
+      ok: boolean
+      data: { text: string }
+    }
+    expect(filePayload.ok).toBe(true)
+    expect(filePayload.data.text).toBe('# CLI Doc\n')
+
+    const stopped = await execFileAsync(
+      process.execPath,
+      [cli, 'stop', String(payload.data.pid), '--json'],
+      { cwd: process.cwd(), env: env() },
+    )
+    const stopPayload = JSON.parse(stopped.stdout) as { ok: boolean; data: { stopped: number[] } }
+    expect(stopPayload.ok).toBe(true)
+    expect(stopPayload.data.stopped).toContain(payload.data.pid)
+  })
+
+  it('runs doctor checks', async () => {
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      [cli, 'doctor', '--json'],
+      { cwd: process.cwd(), env: env() },
+    )
+    const payload = JSON.parse(stdout) as {
+      ok: boolean
+      data: { checks: Array<{ name: string; ok: boolean }> }
+    }
+    expect(payload.ok).toBe(true)
+    expect(payload.data.checks.map((check) => check.name)).toEqual([
+      'node',
+      'dist',
+      'registry',
+      'port',
+    ])
+  })
+
+  it('reports invalid arguments as a stable error code', async () => {
+    await expect(
+      execFileAsync(process.execPath, [cli, 'open', '--json'], {
+        cwd: process.cwd(),
+        env: env(),
+      }),
+    ).rejects.toMatchObject({
+      stdout: expect.stringContaining('"code":"INVALID_ARGS"'),
+    })
+  })
+})

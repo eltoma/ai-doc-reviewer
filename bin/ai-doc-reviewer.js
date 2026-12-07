@@ -12,5 +12,14 @@ if (argv.includes('--version') || argv.includes('-v')) {
   process.exit(0)
 }
 
-console.log(`ai-doc-reviewer ${pkg.version}`)
-console.log('CLI commands (open/serve/status/stop/restart/doctor) arrive in M6.')
+try {
+  const { run } = await import('../dist-server/cli.js')
+  await run(argv)
+} catch (error) {
+  if (error && error.code === 'ERR_MODULE_NOT_FOUND') {
+    console.error('缺少构建产物，请先运行 npm run build')
+  } else {
+    console.error(error)
+  }
+  process.exitCode = 1
+}
