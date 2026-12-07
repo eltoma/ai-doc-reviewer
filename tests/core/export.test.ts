@@ -61,6 +61,32 @@ describe('generateReviewMd', () => {
     expect(markdown).toContain('path: "docs/my doc.md"')
   })
 
+  it('quotes YAML-reserved scalars such as @, booleans and numbers', () => {
+    for (const targetPath of ['@at.md', 'true', 'null', '123', '-leading.md', '~']) {
+      const markdown = generateReviewMd({
+        contentHash: 'abc',
+        targetPath,
+        generator: 'ai-doc-reviewer@0.1.0',
+        annotations: [],
+      })
+      expect(markdown).toContain(`path: ${JSON.stringify(targetPath)}`)
+    }
+  })
+
+  it('keeps creation order for annotations on the same lines', () => {
+    const markdown = generateReviewMd({
+      contentHash: 'abc',
+      generator: 'ai-doc-reviewer@0.1.0',
+      annotations: [
+        makeAnnotation({ id: 'z-first', lines: [4, 4], comment: 'first' }),
+        makeAnnotation({ id: 'a-second', lines: [4, 4], comment: 'second' }),
+      ],
+    })
+    const records = reviewRecords(markdown)
+    expect(records.map((record) => record.comment)).toEqual(['first', 'second'])
+    expect(records.map((record) => record.id)).toEqual(['R1', 'R2'])
+  })
+
   it('supports a zero-annotation review', () => {
     const markdown = generateReviewMd({
       contentHash: 'abc',

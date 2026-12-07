@@ -1,4 +1,5 @@
 import { annotateMermaidSvg, parseFlowchartSource } from './mermaidMap'
+import { sanitizeSvg } from './sanitize'
 
 export interface DiagramResult {
   svg: string
@@ -24,13 +25,42 @@ export function isDiagramLanguage(language: string): boolean {
   return DIAGRAM_LANGUAGES.has(language.toLowerCase())
 }
 
-/** Fail-closed endpoint validation: http(s), no credentials. */
-export function validateKrokiEndpoint(value: string | undefined): string | null {
+function normalizeOrigin(value: string): string | null {
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+    if (url.username || url.password) return null
+    return url.origin
+  } catch {
+    return null
+  }
+}
+
+function configuredKrokiAllowedOrigins(): string[] | null {
+  const raw: string | undefined = import.meta.env.VITE_ADR_KROKI_ALLOWED_ORIGINS
+  if (raw === undefined) return null
+  return raw
+    .split(',')
+    .map((entry: string) => normalizeOrigin(entry.trim()))
+    .filter((origin): origin is string => origin !== null)
+}
+
+/**
+ * Fail-closed endpoint validation: http(s), no credentials, no query/hash,
+ * and inside the explicit allowlist when one is configured. A configured but
+ * invalid/empty allowlist rejects every endpoint.
+ */
+export function validateKrokiEndpoint(
+  value: string | undefined,
+  allowedOrigins: readonly string[] | null = null,
+): string | null {
   if (!value) return null
   try {
     const url = new URL(value)
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
     if (url.username || url.password) return null
+    if (url.search || url.hash) return null
+    if (allowedOrigins !== null && !allowedOrigins.includes(url.origin)) return null
     return url.toString().replace(/\/+$/, '')
   } catch {
     return null
@@ -38,23 +68,51 @@ export function validateKrokiEndpoint(value: string | undefined): string | null 
 }
 
 export function configuredKrokiEndpoint(): string | null {
-  return validateKrokiEndpoint(import.meta.env.VITE_ADR_KROKI_ENDPOINT)
+  return validateKrokiEndpoint(
+    import.meta.env.VITE_ADR_KROKI_ENDPOINT,
+    configuredKrokiAllowedOrigins(),
+  )
 }
 
-/** Ensures PlantUML emits source-line metadata for element-level anchoring. */
-export function ensurePlantUmlPragma(lines: string[]): string[] {
+export interface PreparedPlantUml {
+  lines: string[]
+  /** Lines inserted before the original content (and before diagram elements). */
+  leadingInserted: number
+}
+
+/** Ensures PlantUML emits source-line metadata and tracks leading insertions. */
+export function preparePlantUml(lines: string[]): PreparedPlantUml {
   const startIndex = lines.findIndex((line) =>
     line.trim().toLowerCase().startsWith('@startuml'),
   )
   if (startIndex < 0) {
-    return ['@startuml', '!pragma svginteractive true', ...lines, '@enduml']
+    return {
+      lines: ['@startuml', '!pragma svginteractive true', ...lines, '@enduml'],
+      leadingInserted: 2,
+    }
   }
   if (lines.some((line) => /^\s*!pragma\s+svginteractive\s+true/i.test(line))) {
-    return lines
+    return { lines, leadingInserted: 0 }
   }
   const result = [...lines]
   result.splice(startIndex + 1, 0, '!pragma svginteractive true')
-  return result
+  return { lines: result, leadingInserted: 1 }
+}
+
+export function ensurePlantUmlPragma(lines: string[]): string[] {
+  return preparePlantUml(lines).lines
+}
+
+/**
+ * PlantUML emits 0-based physical indexes in the generated SVG. Convert one to
+ * the document's 1-based line, accounting for lines inserted before the content.
+ */
+export function plantUmlAbsoluteLine(
+  rawLine: number,
+  fenceStartLine: number,
+  leadingInserted: number,
+): number {
+  return rawLine - leadingInserted + fenceStartLine + 1
 }
 
 function injectId(line: string, id: string): string {
@@ -109,19 +167,18 @@ async function renderPlantUml(
   plantUmlModule ??= import('@plantuml/core')
   const { renderToString } = await plantUmlModule
   const original = source.split(/\r\n|\r|\n/)
-  const withPragma = ensurePlantUmlPragma(original)
-  const shifted = withPragma.length - original.length
+  const prepared = preparePlantUml(original)
 
   const svg = await new Promise<string>((resolve, reject) => {
     try {
-      renderToString(withPragma, resolve, reject)
+      renderToString(prepared.lines, resolve, reject)
     } catch (error) {
       reject(error)
     }
   })
 
   const holder = document.createElement('div')
-  holder.innerHTML = svg
+  holder.innerHTML = sanitizeSvg(svg)
   const svgElement = holder.querySelector('svg')
   if (!svgElement) return null
 
@@ -129,7 +186,12 @@ async function renderPlantUml(
   for (const element of Array.from(svgElement.querySelectorAll('[data-source-line]'))) {
     const relative = Number(element.getAttribute('data-source-line'))
     if (!Number.isInteger(relative) || relative < 1) continue
-    const absolute = relative - shifted + offset
+    const absolute = plantUmlAbsoluteLine(
+      relative,
+      offset,
+      prepared.leadingInserted,
+    )
+    if (absolute < 1) continue
     element.setAttribute('data-line', String(absolute))
     element.setAttribute('data-line-end', String(absolute))
     count += 1
@@ -148,14 +210,18 @@ async function renderMermaid(
   mermaidModule ??= import('mermaid')
   const mermaid = (await mermaidModule).default
   if (!mermaidInitialized) {
-    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' })
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      htmlLabels: false,
+    })
     mermaidInitialized = true
   }
 
   diagramCounter += 1
   const { svg } = await mermaid.render(`adr-diagram-${diagramCounter}`, source)
   const holder = document.createElement('div')
-  holder.innerHTML = svg
+  holder.innerHTML = sanitizeSvg(svg)
   const svgElement = holder.querySelector('svg')
   if (!svgElement) return null
 
@@ -168,7 +234,10 @@ async function renderMermaid(
         parseFlowchartSource(source),
         offset,
       )
-      lineLevel = mapped > 0
+      const candidates = svgElement.querySelectorAll(
+        'g.node, path.flowchart-link',
+      ).length
+      lineLevel = mapped > 0 && mapped >= candidates
     }
   } catch {
     // block-level fallback
@@ -199,7 +268,7 @@ async function renderGraphviz(
   const viz = await getViz()
   const svg = viz.renderString(injectDotIds(source, offset), { format: 'svg' })
   const holder = document.createElement('div')
-  holder.innerHTML = svg
+  holder.innerHTML = sanitizeSvg(svg)
   const svgElement = holder.querySelector('svg')
   if (!svgElement) return null
 
@@ -212,7 +281,8 @@ async function renderGraphviz(
     element.setAttribute('data-line-end', String(line))
     count += 1
   }
-  return { svg: holder.innerHTML, lineLevel: count > 0 }
+  const candidates = svgElement.querySelectorAll('g.node, g.edge').length
+  return { svg: holder.innerHTML, lineLevel: count > 0 && count >= candidates }
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -228,6 +298,9 @@ async function deflateBase64Url(source: string): Promise<string | null> {
   return toBase64Url(new Uint8Array(buffer))
 }
 
+const REMOTE_TIMEOUT_MS = 15_000
+const REMOTE_MAX_BYTES = 5 * 1024 * 1024
+
 async function renderRemote(
   type: string,
   source: string,
@@ -239,9 +312,51 @@ async function renderRemote(
   const encoded = await deflateBase64Url(source)
   if (!encoded) return null
   try {
-    const response = await fetch(`${endpoint}/${type}/svg/${encoded}`)
+    const response = await fetch(`${endpoint}/${type}/svg/${encoded}`, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(REMOTE_TIMEOUT_MS),
+    })
     if (!response.ok) return null
-    return { svg: await response.text(), lineLevel: false }
+    const mediaType = response.headers
+      .get('content-type')
+      ?.split(';')[0]
+      ?.trim()
+      .toLowerCase()
+    if (mediaType !== 'image/svg+xml') return null
+    const declaredLength = Number(response.headers.get('content-length'))
+    if (Number.isFinite(declaredLength) && declaredLength > REMOTE_MAX_BYTES) {
+      return null
+    }
+    if (!response.body) return null
+
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+      total += value.byteLength
+      if (total > REMOTE_MAX_BYTES) {
+        await reader.cancel().catch(() => undefined)
+        return null
+      }
+      chunks.push(value)
+    }
+
+    const bytes = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    let svg: string
+    try {
+      svg = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    } catch {
+      return null
+    }
+    return { svg: sanitizeSvg(svg), lineLevel: false }
   } catch {
     return null
   }

@@ -1,4 +1,4 @@
-const TEXT_FILE = /\.(md|markdown|mdown|txt)$/i
+import { TEXT_FILE } from './fileText'
 
 export interface StaticTreeNode {
   name: string
@@ -83,9 +83,16 @@ export function resolveRelativeStatic(basePath: string, src: string): string | n
     return null
   }
 
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(clean)
+  } catch {
+    decoded = clean
+  }
+
   const parts = basePath.split('/')
   parts.pop()
-  for (const part of decodeURIComponent(clean).split('/')) {
+  for (const part of decoded.split('/')) {
     if (!part || part === '.') continue
     if (part === '..') {
       if (parts.length === 0) return null

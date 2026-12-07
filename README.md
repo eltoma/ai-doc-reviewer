@@ -23,6 +23,16 @@ ai-doc-reviewer stop all
 - CLI 服务：`open` / `serve`；支持单文件与目录，相对图片由服务端解析。
 - 批注完成后用工具栏的「复制 REVIEW.md」复制当前文档的评审文件；目录模式切换文件逐个复制。
 
+远程图表（d2 / excalidraw）默认关闭，需在构建时显式配置内部 Kroki 端点：
+
+```bash
+VITE_ADR_KROKI_ENDPOINT=https://kroki.internal \
+VITE_ADR_KROKI_ALLOWED_ORIGINS=https://kroki.internal \
+npm run build
+```
+
+端点必须是 http(s)、无凭据、无 query/hash；配置了 `VITE_ADR_KROKI_ALLOWED_ORIGINS` 时只允许其中列出的来源。远程请求有 15 秒超时、拒绝重定向、仅接受 SVG 且上限 5MB。
+
 ### 评审契约
 
 REVIEW.md 包含 frontmatter（`schema`、`contentHash`、可选 `target.path`、`generator`）、可见的 `## 消费约定`，以及按文档序编号的 fenced JSON 批注块。消费方先校验记录行号处的 `quote`；不匹配再按 `quote` + `prefix`/`suffix` 搜索；仍失败必须报 orphan，不得猜测。
@@ -50,7 +60,8 @@ npm install
 npm run dev        # 静态 Web 开发服务器
 npm test           # 单元 / 集成测试
 npm run build      # 类型检查 + Web 构建 + 服务端构建
-npm run test:e2e   # Playwright 端到端测试
+npm run test:e2e   # Playwright 端到端测试（Chromium）
+PW_ALL_BROWSERS=1 npx playwright test  # 追加 WebKit / Firefox（需先 npx playwright install webkit firefox）
 ```
 
 ## 范围

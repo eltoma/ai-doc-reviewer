@@ -26,3 +26,41 @@ test('static directory selection loads files and resolves images', async ({ page
   await page.getByRole('button', { name: 'three.md' }).click()
   await expect(page.locator('.doc h1')).toHaveText('Three')
 })
+
+test('directory reselection invalidates an in-flight hash and clears busy', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const original = SubtleCrypto.prototype.digest
+    SubtleCrypto.prototype.digest = function (
+      this: SubtleCrypto,
+      ...args: Parameters<SubtleCrypto['digest']>
+    ) {
+      return new Promise((resolve) => setTimeout(resolve, 800)).then(() =>
+        original.apply(this, args),
+      )
+    }
+  })
+
+  await page.goto('/')
+  const directoryInput = page.locator('input[webkitdirectory]').first()
+  const directory = path.resolve('tests/fixtures/dir')
+
+  await directoryInput.setInputFiles(directory)
+  await expect(page.locator('.filetree')).toContainText('one.md')
+  await page.getByRole('button', { name: 'one.md' }).click()
+  await expect(page.locator('.toolbar__busy')).toBeVisible()
+
+  // Replace the pending document before its hash resolves.
+  await directoryInput.setInputFiles(directory)
+  await expect(page.locator('.toolbar__busy')).toHaveCount(0)
+  await page.waitForTimeout(1000)
+
+  await expect(page.locator('.doc--empty')).toBeVisible()
+  await expect(page.locator('.doc h1')).toHaveCount(0)
+  await expect(page.locator('.toolbar__busy')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'one.md' }).click()
+  await expect(page.locator('.doc h1')).toHaveText('One')
+  await expect(page.locator('.toolbar__busy')).toHaveCount(0)
+})

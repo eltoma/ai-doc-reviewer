@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import {
   closeSync,
   constants as fsConstants,
@@ -11,19 +11,28 @@ import { promises as fs } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { DEFAULT_PORT, PORT_ATTEMPTS } from './config.js'
+import { HttpError } from './errors.js'
 import { readTextFile, statTarget } from './fsSafe.js'
 import { createReviewServer } from './httpServer.js'
 import {
   addInstance,
+  ensureRegistryDirectory,
+  isProcessAlive,
+  pruneDeadInstances,
   readInstances,
+  registryDirectory,
   registryPath,
   removeInstance,
   type Instance,
 } from './instances.js'
+import { LockTimeoutError, withLock } from './lock.js'
 
 const cliPath = fileURLToPath(import.meta.url)
 const packageRoot = path.resolve(path.dirname(cliPath), '..')
+const execFileAsync = promisify(execFile)
+const startLockPath = () => path.join(registryDirectory(), 'start.lock')
 const VERSION = (
   JSON.parse(readFileSync(path.join(packageRoot, 'package.json'), 'utf8')) as {
     version: string
@@ -32,11 +41,13 @@ const VERSION = (
 
 class CliError extends Error {
   readonly code: string
+  readonly retryable: boolean
 
-  constructor(code: string, message: string) {
+  constructor(code: string, message: string, retryable = false) {
     super(message)
     this.name = 'CliError'
     this.code = code
+    this.retryable = retryable
   }
 }
 
@@ -108,26 +119,92 @@ async function findPort(start: number): Promise<number> {
   throw new CliError('SERVER_START_FAILED', '没有可用端口')
 }
 
-async function isHealthy(port: number): Promise<boolean> {
+async function isHealthy(port: number, expectedPid?: number): Promise<boolean> {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/api/health`, {
       signal: AbortSignal.timeout(500),
     })
     if (!response.ok) return false
-    const payload = (await response.json()) as { ok?: boolean }
-    return payload.ok === true
+    const payload = (await response.json()) as {
+      ok?: boolean
+      data?: { pid?: number }
+    }
+    if (payload.ok !== true) return false
+    return expectedPid === undefined || payload.data?.pid === expectedPid
   } catch {
     return false
   }
 }
 
-async function waitForHealth(port: number, timeoutMs: number): Promise<boolean> {
+async function waitForHealth(
+  port: number,
+  timeoutMs: number,
+  expectedPid?: number,
+  exited?: () => boolean,
+): Promise<boolean> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    if (await isHealthy(port)) return true
+    if (exited?.()) return false
+    if (await isHealthy(port, expectedPid)) return true
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
   return false
+}
+
+async function waitForRegistration(
+  pid: number,
+  timeoutMs: number,
+  exited?: () => boolean,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (exited?.()) return false
+    if ((await readInstances()).some((instance) => instance.pid === pid)) {
+      return true
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  return false
+}
+
+async function processStartTime(pid: number): Promise<string | null> {
+  if (process.platform === 'win32') return null
+  try {
+    const { stdout } = await execFileAsync('ps', ['-p', String(pid), '-o', 'lstart='])
+    const value = stdout.trim()
+    return value || null
+  } catch {
+    return null
+  }
+}
+
+/** True only when the registered PID provably belongs to our review server. */
+async function canSignalInstance(instance: Instance): Promise<boolean> {
+  if (await isHealthy(instance.port, instance.pid)) return true
+  if (!isProcessAlive(instance.pid)) return false
+  if (!instance.procStart) return false
+  const current = await processStartTime(instance.pid)
+  return current !== null && current === instance.procStart
+}
+
+async function stopProcess(pid: number): Promise<boolean> {
+  try {
+    process.kill(pid, 'SIGTERM')
+  } catch {
+    return !isProcessAlive(pid)
+  }
+  try {
+    // Deliver a pending SIGTERM to a process stopped with SIGSTOP.
+    process.kill(pid, 'SIGCONT')
+  } catch {
+    // SIGCONT is not available on every platform.
+  }
+  const deadline = Date.now() + 2000
+  while (Date.now() < deadline) {
+    if (!isProcessAlive(pid)) return true
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  return !isProcessAlive(pid)
 }
 
 function openBrowser(url: string): void {
@@ -136,15 +213,19 @@ function openBrowser(url: string): void {
   const args = platform === 'win32' ? ['/c', 'start', '', url] : [url]
   try {
     const child = spawn(command, args, { detached: true, stdio: 'ignore' })
+    child.on('error', () => undefined)
     child.unref()
   } catch {
     // browser opening is best-effort
   }
 }
 
-async function ensureServer(): Promise<{ instance: Instance; reused: boolean }> {
+async function startServerUnlocked(): Promise<{
+  instance: Instance
+  reused: boolean
+}> {
   for (const instance of await readInstances()) {
-    if (await isHealthy(instance.port)) {
+    if (await isHealthy(instance.port, instance.pid)) {
       return { instance, reused: true }
     }
   }
@@ -162,6 +243,11 @@ async function ensureServer(): Promise<{ instance: Instance; reused: boolean }> 
       env: process.env,
     },
   )
+  child.on('error', () => undefined)
+  let childExited = false
+  child.once('exit', () => {
+    childExited = true
+  })
   closeSync(logFd)
   child.unref()
 
@@ -172,10 +258,49 @@ async function ensureServer(): Promise<{ instance: Instance; reused: boolean }> 
     root: process.cwd(),
     version: VERSION,
   }
-  if (!(await waitForHealth(port, 8000))) {
-    throw new CliError('SERVER_START_FAILED', '本地服务启动失败')
+
+  const failed = async (retryable: boolean): Promise<never> => {
+    try {
+      process.kill(instance.pid, 'SIGTERM')
+      process.kill(instance.pid, 'SIGCONT')
+    } catch {
+      // already gone
+    }
+    throw new CliError('SERVER_START_FAILED', '本地服务启动失败', retryable)
+  }
+
+  if (!(await waitForHealth(port, 8000, instance.pid, () => childExited))) {
+    // A port race is retryable; the caller will try once more.
+    return failed(true)
+  }
+  // The child registers itself after it starts listening. Do not report
+  // success until that registration is visible, otherwise stop cannot find
+  // the instance and a concurrent open could start a second one.
+  if (
+    !(await waitForRegistration(instance.pid, 12_000, () => childExited))
+  ) {
+    return failed(false)
   }
   return { instance, reused: false }
+}
+
+async function ensureServer(): Promise<{ instance: Instance; reused: boolean }> {
+  return withLock(startLockPath(), startServerUnlocked)
+}
+
+async function ensureServerWithRetry(): Promise<{
+  instance: Instance
+  reused: boolean
+}> {
+  try {
+    return await ensureServer()
+  } catch (error) {
+    // A foreign process can grab the port between findPort() and bind().
+    if (error instanceof CliError && error.retryable) {
+      return await ensureServer()
+    }
+    throw error
+  }
 }
 
 async function commandOpen({ args, flags }: ParsedArgs): Promise<void> {
@@ -184,7 +309,8 @@ async function commandOpen({ args, flags }: ParsedArgs): Promise<void> {
   }
   const target = await statTarget(args[0]!)
   if (target.kind === 'file') await readTextFile(target.absolutePath)
-  const { instance, reused } = await ensureServer()
+  await ensureRegistryDirectory()
+  const { instance, reused } = await ensureServerWithRetry()
   const key = target.kind === 'directory' ? 'dir' : 'path'
   const url = `http://127.0.0.1:${instance.port}/?${key}=${encodeURIComponent(target.absolutePath)}`
   if (!flags.get('no-open')) openBrowser(url)
@@ -195,18 +321,57 @@ async function commandOpen({ args, flags }: ParsedArgs): Promise<void> {
   )
 }
 
-async function commandServe({ flags }: ParsedArgs): Promise<void> {
-  const port = flags.has('port')
-    ? parsePort(String(flags.get('port')))
-    : await findPort(DEFAULT_PORT)
-  const server = createReviewServer({ version: VERSION })
+function listenServer(
+  server: ReturnType<typeof createReviewServer>,
+  port: number,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onError = (error: Error) => {
+      server.off('listening', onListening)
+      reject(error)
+    }
+    const onListening = () => {
+      server.off('error', onError)
+      server.on('error', (error) => {
+        console.error(`[ai-doc-reviewer] server error: ${error.message}`)
+      })
+      resolve()
+    }
+    server.once('error', onError)
+    server.once('listening', onListening)
+    server.listen(port, '127.0.0.1')
+  })
+}
 
-  try {
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject)
-      server.listen(port, '127.0.0.1', () => resolve())
-    })
-  } catch {
+async function commandServe({ flags }: ParsedArgs): Promise<void> {
+  await ensureRegistryDirectory()
+  const explicitPort = flags.has('port')
+    ? parsePort(String(flags.get('port')))
+    : null
+  const attempts = explicitPort !== null ? 1 : PORT_ATTEMPTS
+  let server: ReturnType<typeof createReviewServer> | null = null
+  let port = explicitPort ?? DEFAULT_PORT
+
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const candidate = explicitPort ?? DEFAULT_PORT + attempt
+    const candidateServer = createReviewServer({ version: VERSION })
+    try {
+      await listenServer(candidateServer, candidate)
+      server = candidateServer
+      port = candidate
+      break
+    } catch (error) {
+      candidateServer.close()
+      if (
+        explicitPort !== null ||
+        (error as NodeJS.ErrnoException).code !== 'EADDRINUSE'
+      ) {
+        break
+      }
+    }
+  }
+
+  if (!server) {
     throw new CliError('SERVER_START_FAILED', `端口 ${port} 不可用`)
   }
 
@@ -217,7 +382,20 @@ async function commandServe({ flags }: ParsedArgs): Promise<void> {
     root: process.cwd(),
     version: VERSION,
   }
-  await addInstance(instance)
+  const procStart = await processStartTime(process.pid)
+  if (procStart) instance.procStart = procStart
+
+  try {
+    await addInstance(instance)
+  } catch (error) {
+    server.close()
+    throw error instanceof LockTimeoutError
+      ? new CliError('INSTANCE_CONFLICT', error.message)
+      : new CliError(
+          'SERVER_START_FAILED',
+          `实例注册失败: ${error instanceof Error ? error.message : String(error)}`,
+        )
+  }
   const url = `http://127.0.0.1:${port}/`
   printResult(
     { url, pid: process.pid, port },
@@ -235,10 +413,19 @@ async function commandServe({ flags }: ParsedArgs): Promise<void> {
 }
 
 async function commandStatus({ flags }: ParsedArgs): Promise<void> {
+  await ensureRegistryDirectory()
   const instances = await readInstances()
   const rows = []
   for (const instance of instances) {
-    rows.push({ ...instance, healthy: await isHealthy(instance.port) })
+    rows.push({
+      data: {
+        pid: instance.pid,
+        port: instance.port,
+        startedAt: instance.startedAt,
+        root: instance.root,
+      },
+      healthy: await isHealthy(instance.port, instance.pid),
+    })
   }
   const human =
     rows.length === 0
@@ -246,10 +433,10 @@ async function commandStatus({ flags }: ParsedArgs): Promise<void> {
       : rows
           .map(
             (row) =>
-              `${row.pid}  http://127.0.0.1:${row.port}/  ${row.healthy ? 'ok' : 'unhealthy'}`,
+              `${row.data.pid}  http://127.0.0.1:${row.data.port}/  ${row.healthy ? 'ok' : 'unhealthy'}`,
           )
           .join('\n')
-  printResult({ instances: rows }, human, flags)
+  printResult(rows.map((row) => row.data), human, flags)
 }
 
 async function moveInstancesToStop(args: string[]): Promise<Instance[]> {
@@ -261,36 +448,73 @@ async function moveInstancesToStop(args: string[]): Promise<Instance[]> {
 }
 
 async function commandStop({ args, flags }: ParsedArgs): Promise<void> {
-  const targets = await moveInstancesToStop(args)
-  for (const instance of targets) {
-    try {
-      process.kill(instance.pid, 'SIGTERM')
-    } catch {
-      // already gone
+  await ensureRegistryDirectory()
+  await withLock(startLockPath(), async () => {
+    const targets = await moveInstancesToStop(args)
+    const stopped: number[] = []
+    const unhealthy: number[] = []
+    for (const instance of targets) {
+      // PIDs can be reused: only signal a process with matching health or a
+      // matching OS start time. A live but unverifiable process keeps its
+      // registry entry instead of being silently forgotten.
+      if (await canSignalInstance(instance)) {
+        if (await stopProcess(instance.pid)) {
+          stopped.push(instance.pid)
+          await removeInstance(instance.pid)
+        } else {
+          unhealthy.push(instance.pid)
+        }
+      } else if (isProcessAlive(instance.pid)) {
+        unhealthy.push(instance.pid)
+      } else {
+        await removeInstance(instance.pid)
+      }
     }
-    await removeInstance(instance.pid)
-  }
-  const pids = targets.map((instance) => instance.pid)
-  printResult(
-    { stopped: pids },
-    pids.length === 0 ? '没有匹配的实例' : `已停止 ${pids.join(', ')}`,
-    flags,
-  )
+    const pids = stopped
+    const human =
+      pids.length > 0
+        ? `已停止 ${pids.join(', ')}`
+        : targets.length > 0 && unhealthy.length === 0
+          ? '已清理失效实例'
+          : '没有匹配的实例'
+    await pruneDeadInstances()
+    const payload = unhealthy.length > 0 ? { stopped: pids, unhealthy } : { stopped: pids }
+    const message =
+      unhealthy.length > 0
+        ? `${human}\n无法验证实例 ${unhealthy.join(', ')} 的进程身份，已保留注册；请手动检查或终止。`
+        : human
+    printResult(payload, message, flags, unhealthy.length > 0 ? 1 : 0)
+  })
 }
 
 async function commandRestart({ flags }: ParsedArgs): Promise<void> {
-  const instances = await readInstances()
-  for (const instance of instances) {
-    try {
-      process.kill(instance.pid, 'SIGTERM')
-    } catch {
-      // already gone
+  await ensureRegistryDirectory()
+  await withLock(startLockPath(), async () => {
+    const instances = await readInstances()
+    const blocked: number[] = []
+    for (const instance of instances) {
+      if (await canSignalInstance(instance)) {
+        if (!(await stopProcess(instance.pid))) {
+          blocked.push(instance.pid)
+          continue
+        }
+        await removeInstance(instance.pid)
+      } else if (isProcessAlive(instance.pid)) {
+        blocked.push(instance.pid)
+      } else {
+        await removeInstance(instance.pid)
+      }
     }
-    await removeInstance(instance.pid)
-  }
-  const { instance } = await ensureServer()
-  const url = `http://127.0.0.1:${instance.port}/`
-  printResult({ url, pid: instance.pid }, `服务已重启: ${url}`, flags)
+    if (blocked.length > 0) {
+      throw new CliError(
+        'INSTANCE_CONFLICT',
+        `无法验证实例 ${blocked.join(', ')} 的进程身份，重启已取消`,
+      )
+    }
+    const { instance } = await startServerUnlocked()
+    const url = `http://127.0.0.1:${instance.port}/`
+    printResult({ url, pid: instance.pid }, `服务已重启: ${url}`, flags)
+  })
 }
 
 async function commandDoctor({ flags }: ParsedArgs): Promise<void> {
@@ -300,7 +524,7 @@ async function commandDoctor({ flags }: ParsedArgs): Promise<void> {
 
   let registryOk = true
   try {
-    await fs.mkdir(path.dirname(registryPath()), { recursive: true, mode: 0o700 })
+    await ensureRegistryDirectory()
     await fs.access(path.dirname(registryPath()), fsConstants.W_OK)
   } catch {
     registryOk = false
@@ -325,7 +549,7 @@ async function commandDoctor({ flags }: ParsedArgs): Promise<void> {
   const human = checks
     .map((check) => `${check.ok ? '✓' : '✗'} ${check.name}: ${check.detail}`)
     .join('\n')
-  printResult({ checks }, human, flags, ok ? 0 : 1)
+  printResult(checks, human, flags, ok ? 0 : 1)
 }
 
 function printHelp(): void {
@@ -385,7 +609,14 @@ export async function run(argv: string[]): Promise<void> {
         throw new CliError('INVALID_ARGS', `未知命令 ${parsed.command}`)
     }
   } catch (error) {
-    const code = error instanceof CliError ? error.code : 'INTERNAL_ERROR'
+    const code =
+      error instanceof CliError
+        ? error.code
+        : error instanceof HttpError
+          ? error.code
+          : (error as { code?: unknown })?.code === 'INSTANCE_CONFLICT'
+            ? 'INSTANCE_CONFLICT'
+            : 'INTERNAL_ERROR'
     const message = error instanceof Error ? error.message : String(error)
     if (wantsJson) {
       console.log(JSON.stringify({ ok: false, error: { code, message } }))

@@ -12,7 +12,13 @@ function splitLines(source: string): string[] {
 
 function isValidRange(source: string, [start, end]: [number, number]): boolean {
   const lines = splitLines(source)
-  return start >= 1 && end >= start && end <= lines.length
+  return (
+    Number.isInteger(start) &&
+    Number.isInteger(end) &&
+    start >= 1 &&
+    end >= start &&
+    end <= lines.length
+  )
 }
 
 function sliceLines(source: string, [start, end]: [number, number]): string {

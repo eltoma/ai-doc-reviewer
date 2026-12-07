@@ -47,6 +47,9 @@ describe('reference locator', () => {
     expect(
       locate('one\ntwo', { lines: [0, 1], quote: 'one', prefix: '', suffix: '' }),
     ).toEqual({ status: 'orphan', reason: 'invalid-lines' })
+    expect(
+      locate('one\ntwo', { lines: [1.5, 2], quote: 'one', prefix: '', suffix: '' }),
+    ).toEqual({ status: 'orphan', reason: 'invalid-lines' })
   })
 
   it('computes the end line of a multi-line quote', () => {

@@ -95,18 +95,36 @@ export function annotateMermaidSvg(
     count += 1
   }
 
+  // Mermaid's numeric suffix in `L_<from>_<to>_<n>` is not an index into the
+  // source edge list (parallel edges can be numbered 0/2/4). Assign DOM order
+  // to source order per (from,to), and skip groups whose counts disagree so an
+  // ambiguous diagram falls back to block level instead of guessing.
+  const groups = new Map<
+    string,
+    { from: string; to: string; elements: Element[] }
+  >()
+
   for (const element of Array.from(svg.querySelectorAll('path.flowchart-link'))) {
     const dataId = element.getAttribute('data-id') ?? element.getAttribute('id') ?? ''
     const match = dataId.match(/L_(.+)_(.+)_(\d+)$/)
     if (!match) continue
     const from = match[1]!
     const to = match[2]!
-    const nth = Number(match[3]!)
-    const matches = sourceMap.edges.filter((edge) => edge.from === from && edge.to === to)
-    const edge = matches[nth] ?? matches[0]
-    if (!edge) continue
-    setLine(element, edge.line + lineOffset)
-    count += 1
+    const key = `${from}\u0000${to}`
+    const group = groups.get(key) ?? { from, to, elements: [] }
+    group.elements.push(element)
+    groups.set(key, group)
+  }
+
+  for (const group of groups.values()) {
+    const matches = sourceMap.edges.filter(
+      (edge) => edge.from === group.from && edge.to === group.to,
+    )
+    if (matches.length === 0 || matches.length !== group.elements.length) continue
+    group.elements.forEach((element, index) => {
+      setLine(element, matches[index]!.line + lineOffset)
+      count += 1
+    })
   }
 
   return count

@@ -9,12 +9,16 @@ import {
   parseDraft,
   serializeDraft,
 } from './core'
+import { isAnnotationComplete } from './core'
 import type { Annotation, AnnotationType } from './core'
 import { configuredKrokiEndpoint } from './md/diagrams'
 import { renderMarkdown } from './md/render'
 import { AnnotationBubble } from './ui/AnnotationBubble'
 import { CopyDialog } from './ui/CopyDialog'
 import { DocView } from './ui/DocView'
+import { readLocalTextFile } from './ui/fileText'
+import { findAnnotationCarrier } from './ui/marking'
+import { scrollBehavior } from './ui/scroll'
 import { PasteDialog } from './ui/PasteDialog'
 import { Sidebar, type AnnotationPatch } from './ui/Sidebar'
 import { Toolbar } from './ui/Toolbar'
@@ -69,6 +73,14 @@ export default function App() {
       localStorage.getItem('adr:remote-diagrams') === '1',
   )
   const loadIdRef = useRef(0)
+  const actionIdRef = useRef(0)
+  const hoverIdRef = useRef<string | null>(null)
+  const [connector, setConnector] = useState<{
+    x1: number
+    y1: number
+    x2: number
+    y2: number
+  } | null>(null)
 
   useEffect(() => {
     const urls = staticUrlsRef.current
@@ -114,10 +126,11 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    const actionId = ++actionIdRef.current
     let cancelled = false
     loadServerEntry()
       .then((entry) => {
-        if (!entry || cancelled) return
+        if (!entry || cancelled || actionId !== actionIdRef.current) return
         setStaticFiles(null)
         setStaticPaths([])
         setStaticRootLabel('')
@@ -132,7 +145,7 @@ export default function App() {
         }
       })
       .catch((error: unknown) => {
-        if (!cancelled) {
+        if (!cancelled && actionId === actionIdRef.current) {
           setLoadError(error instanceof Error ? error.message : String(error))
         }
       })
@@ -174,18 +187,29 @@ export default function App() {
 
   const handleFile = useCallback(
     async (file: File) => {
+      const actionId = ++actionIdRef.current
       setDirectory(null)
       setStaticFiles(null)
       setStaticPaths([])
       setStaticRootLabel('')
       setActiveFile('')
-      const text = await file.text()
-      await loadText(text, file.name)
+      try {
+        const text = await readLocalTextFile(file)
+        if (actionId !== actionIdRef.current) return
+        await loadText(text, file.name)
+      } catch (error) {
+        if (actionId === actionIdRef.current) {
+          setLoadError(error instanceof Error ? error.message : String(error))
+        }
+      }
     },
     [loadText],
   )
 
   const handleStaticDirectory = useCallback((files: FileList) => {
+    actionIdRef.current += 1
+    // Invalidate an in-flight loadText hash before replacing the source.
+    loadIdRef.current += 1
     const collected = collectStaticFiles(files)
     setStaticFiles(collected.files)
     setStaticPaths(collected.markdownPaths)
@@ -195,23 +219,30 @@ export default function App() {
     setActiveFile('')
     setPending(null)
     setLoadError(null)
+    // The invalidated in-flight load will no longer clear busy itself.
+    setBusy(false)
   }, [])
 
   const openStaticFile = useCallback(
     async (path: string) => {
       const file = staticFiles?.get(path)
       if (!file) return
+      const actionId = ++actionIdRef.current
       setBusy(true)
       setLoadError(null)
       try {
-        const text = await file.text()
+        const text = await readLocalTextFile(file)
+        if (actionId !== actionIdRef.current) return
         await loadText(text, path)
+        if (actionId !== actionIdRef.current) return
         setActiveFile(path)
         setDrawer(null)
       } catch (error) {
-        setLoadError(error instanceof Error ? error.message : String(error))
+        if (actionId === actionIdRef.current) {
+          setLoadError(error instanceof Error ? error.message : String(error))
+        }
       } finally {
-        setBusy(false)
+        if (actionId === actionIdRef.current) setBusy(false)
       }
     },
     [staticFiles, loadText],
@@ -237,18 +268,23 @@ export default function App() {
   const openDirectoryFile = useCallback(
     async (filePath: string) => {
       if (!directory) return
+      const actionId = ++actionIdRef.current
       setBusy(true)
       setLoadError(null)
       try {
         const payload = await fetchServerFile(filePath)
+        if (actionId !== actionIdRef.current) return
         const name = relativeToRoot(directory.root, payload.absolutePath)
         await loadText(payload.text, name, payload.absolutePath)
+        if (actionId !== actionIdRef.current) return
         setActiveFile(filePath)
         setDrawer(null)
       } catch (error) {
-        setLoadError(error instanceof Error ? error.message : String(error))
+        if (actionId === actionIdRef.current) {
+          setLoadError(error instanceof Error ? error.message : String(error))
+        }
       } finally {
-        setBusy(false)
+        if (actionId === actionIdRef.current) setBusy(false)
       }
     },
     [directory, loadText],
@@ -273,18 +309,52 @@ export default function App() {
   )
 
   const handleSelectAnnotation = useCallback((id: string) => {
-    const element = document.querySelector<HTMLElement>(`[data-annotation-ids~="${id}"]`)
+    const element = findAnnotationCarrier(document, id)
     if (element) {
-      element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      element.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
       element.classList.add('adr-flash')
       window.setTimeout(() => element.classList.remove('adr-flash'), 900)
     }
     const card = document.querySelector<HTMLElement>(`[data-card-id="${id}"]`)
-    card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    card?.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' })
   }, [])
+
+  const handleHoverAnnotation = useCallback(
+    (id: string | null) => {
+      hoverIdRef.current = id
+      if (!id || isMobile) {
+        setConnector(null)
+        return
+      }
+      window.requestAnimationFrame(() => {
+        if (hoverIdRef.current !== id) return
+        const card = Array.from(
+          document.querySelectorAll<HTMLElement>('[data-card-id]'),
+        ).find((element) => element.dataset.cardId === id)
+        const source = findAnnotationCarrier(document, id)
+        if (!card || !source) {
+          setConnector(null)
+          return
+        }
+        const cardRect = card.getBoundingClientRect()
+        const sourceRect = source.getBoundingClientRect()
+        setConnector({
+          x1: cardRect.left,
+          y1: cardRect.top + cardRect.height / 2,
+          x2: sourceRect.right,
+          y2: sourceRect.top + sourceRect.height / 2,
+        })
+      })
+    },
+    [isMobile],
+  )
 
   const handleCopyReview = useCallback(async () => {
     if (!doc) return
+    if (doc.annotations.some((annotation) => !isAnnotationComplete(annotation))) {
+      setLoadError('必改/疑问/建议类型的批注正文不能为空，补齐后才能复制 REVIEW.md')
+      return
+    }
     const markdown = generateReviewMd({
       contentHash: doc.contentHash,
       targetPath: doc.name,
@@ -336,6 +406,9 @@ export default function App() {
     if (file) void handleFile(file)
   }
 
+  const incompleteCount = doc
+    ? doc.annotations.filter((annotation) => !isAnnotationComplete(annotation)).length
+    : 0
   const inDirectory = Boolean(directory || staticFiles)
   const fileTreePane = directory ? (
     <FileTree
@@ -381,6 +454,7 @@ export default function App() {
         onUpdate={handleUpdateAnnotation}
         onDelete={handleDeleteAnnotation}
         onClear={handleClearAnnotations}
+        onHover={handleHoverAnnotation}
       />
     </>
   ) : (
@@ -396,12 +470,18 @@ export default function App() {
           {loadError}
         </div>
       ) : null}
+      {incompleteCount > 0 ? (
+        <div className="app__error" role="alert">
+          有 {incompleteCount} 条批注正文为空：必改/疑问/建议类型需要填写内容后才能复制
+          REVIEW.md。
+        </div>
+      ) : null}
 
       <Toolbar
         docName={doc?.name ?? directory?.label ?? staticRootLabel}
         count={doc?.annotations.length ?? 0}
         busy={busy}
-        canCopy={Boolean(doc)}
+        canCopy={Boolean(doc) && incompleteCount === 0}
         remoteAvailable={KROKI_AVAILABLE}
         remoteEnabled={remoteEnabled}
         onFile={(file) => void handleFile(file)}
@@ -507,6 +587,7 @@ export default function App() {
         <PasteDialog
           onClose={() => setPasteOpen(false)}
           onSubmit={(text) => {
+            actionIdRef.current += 1
             setPasteOpen(false)
             setDirectory(null)
             setStaticFiles(null)
@@ -520,6 +601,17 @@ export default function App() {
 
       {manualCopy !== null ? (
         <CopyDialog text={manualCopy} onClose={() => setManualCopy(null)} />
+      ) : null}
+
+      {connector ? (
+        <svg className="adr-connector" aria-hidden="true">
+          <line
+            x1={connector.x1}
+            y1={connector.y1}
+            x2={connector.x2}
+            y2={connector.y2}
+          />
+        </svg>
       ) : null}
     </div>
   )

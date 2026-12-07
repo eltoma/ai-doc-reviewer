@@ -3,6 +3,8 @@ import {
   ensurePlantUmlPragma,
   injectDotIds,
   isDiagramLanguage,
+  plantUmlAbsoluteLine,
+  preparePlantUml,
   validateKrokiEndpoint,
 } from '../../src/md/diagrams'
 
@@ -16,7 +18,19 @@ describe('validateKrokiEndpoint', () => {
     expect(validateKrokiEndpoint(undefined)).toBeNull()
     expect(validateKrokiEndpoint('file:///etc/passwd')).toBeNull()
     expect(validateKrokiEndpoint('https://user:pass@kroki.internal')).toBeNull()
+    expect(validateKrokiEndpoint('https://kroki.internal/?redirect=x')).toBeNull()
+    expect(validateKrokiEndpoint('https://kroki.internal/#fragment')).toBeNull()
     expect(validateKrokiEndpoint('not a url')).toBeNull()
+  })
+
+  it('enforces a configured origin allowlist', () => {
+    expect(
+      validateKrokiEndpoint('https://kroki.internal', ['https://kroki.internal']),
+    ).toBe('https://kroki.internal')
+    expect(
+      validateKrokiEndpoint('https://elsewhere.example', ['https://kroki.internal']),
+    ).toBeNull()
+    expect(validateKrokiEndpoint('https://kroki.internal', [])).toBeNull()
   })
 })
 
@@ -33,6 +47,27 @@ describe('ensurePlantUmlPragma', () => {
   it('keeps an existing pragma', () => {
     const source = ['@startuml', '!pragma svginteractive true', 'A -> B', '@enduml']
     expect(ensurePlantUmlPragma(source)).toBe(source)
+  })
+
+  it('tracks inserted leading lines for line mapping', () => {
+    expect(preparePlantUml(['@startuml', 'A -> B', '@enduml']).leadingInserted).toBe(1)
+    expect(
+      preparePlantUml([
+        '@startuml',
+        '!pragma svginteractive true',
+        'A -> B',
+        '@enduml',
+      ]).leadingInserted,
+    ).toBe(0)
+    expect(preparePlantUml(['A -> B']).leadingInserted).toBe(2)
+  })
+})
+
+describe('plantUmlAbsoluteLine', () => {
+  it('converts zero-based PlantUML indexes to document lines', () => {
+    expect(plantUmlAbsoluteLine(2, 8, 1)).toBe(10)
+    expect(plantUmlAbsoluteLine(2, 8, 0)).toBe(11)
+    expect(plantUmlAbsoluteLine(2, 8, 2)).toBe(9)
   })
 })
 

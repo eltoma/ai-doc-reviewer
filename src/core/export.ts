@@ -15,19 +15,29 @@ export const AI_INSTRUCTIONS = [
   '3. 不匹配时在原文中搜索 quote，用 prefix/suffix 消歧；仍无法唯一定位则报 orphan（批注 ID + 原因），不得猜测。',
   '4. 按 type 处理：fix 必改；question 回答/说明；suggestion 可采纳（replacement 为建议文本）；highlight 标记，无需修改。',
   '5. 同一行可能有多条批注；用 selectedText 与 comment 辅助区分，但定位以 quote 为准。',
+  '6. quote 与 contentHash 基于规范化原文：UTF-8 解码、去除 BOM、CRLF/CR 统一为 LF；校验前先做同样处理。',
 ].join('\n')
 
+const PLAIN_YAML = /^[\p{L}\p{N}._/][\p{L}\p{N}._@/-]*$/u
+const YAML_RESERVED =
+  /^(?:true|false|yes|no|on|off|null|~|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)$/i
+
 function yamlScalar(value: string): string {
-  return /^[\p{L}\p{N}._@/-]+$/u.test(value) ? value : JSON.stringify(value)
+  if (PLAIN_YAML.test(value) && !YAML_RESERVED.test(value)) return value
+  return JSON.stringify(value)
 }
 
+/** Sorts by document order, keeping creation order for annotations on the same lines. */
 function sortAnnotations(annotations: Annotation[]): Annotation[] {
-  return [...annotations].sort(
-    (left, right) =>
-      left.lines[0] - right.lines[0] ||
-      left.lines[1] - right.lines[1] ||
-      left.id.localeCompare(right.id),
-  )
+  return annotations
+    .map((annotation, index) => ({ annotation, index }))
+    .sort(
+      (left, right) =>
+        left.annotation.lines[0] - right.annotation.lines[0] ||
+        left.annotation.lines[1] - right.annotation.lines[1] ||
+        left.index - right.index,
+    )
+    .map((entry) => entry.annotation)
 }
 
 function toExportAnnotation(annotation: Annotation, index: number): Annotation {
