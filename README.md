@@ -60,7 +60,8 @@ npm install
 npm run dev        # 静态 Web 开发服务器
 npm test           # 单元 / 集成测试
 npm run build      # 类型检查 + Web 构建 + 服务端构建
-npm run test:e2e   # Playwright 端到端测试
+npm run test:e2e   # Playwright 端到端测试（Chromium）
+PW_ALL_BROWSERS=1 npx playwright test  # 追加 WebKit / Firefox（需先 npx playwright install webkit firefox）
 ```
 
 ## 范围
