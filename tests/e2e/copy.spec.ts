@@ -1,7 +1,16 @@
 import { expect, test } from '@playwright/test'
 import { createAnnotation, openPastedDocument } from './helpers'
 
-test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
+test.beforeEach(async ({ context, browserName }) => {
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  }
+})
+
+test.skip(
+  ({ browserName }) => browserName !== 'chromium',
+  'Only Chromium exposes clipboard reads to automation',
+)
 
 test('copies REVIEW.md with document order and consumer protocol', async ({ page }) => {
   await openPastedDocument(page)
@@ -47,8 +56,14 @@ test('shows a manual copy dialog when the clipboard is unavailable', async ({ pa
   })
 
   await openPastedDocument(page)
+  await createAnnotation(page, '手动复制测试')
   await page.getByRole('button', { name: '复制 REVIEW.md' }).click()
 
   await expect(page.locator('.copy-dialog')).toBeVisible()
   await expect(page.locator('.copy-dialog textarea')).toHaveValue(/schema: review\/v1/)
+  const text = await page.locator('.copy-dialog textarea').inputValue()
+  expect(text).toContain('  path: 粘贴的文档.md')
+  expect(text).toContain('## R1 · fix · lines 5–5')
+  expect(text).toContain('手动复制测试')
+  expect(text).toContain('orphan')
 })

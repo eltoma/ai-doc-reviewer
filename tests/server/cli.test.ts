@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -233,6 +233,30 @@ describe('cli', () => {
       'registry',
       'port',
     ])
+  })
+
+  it('never signals an unrelated live PID from a stale registry', async () => {
+    await writeFile(
+      path.join(registryDirectory, 'instances.json'),
+      JSON.stringify([
+        {
+          pid: process.pid,
+          port: 1,
+          startedAt: Date.now(),
+          root: process.cwd(),
+          version: 'stale',
+        },
+      ]),
+    )
+
+    const result = await runCli(['stop', String(process.pid), '--json'])
+    expect(result.payload.ok).toBe(true)
+    expect(result.payload.data?.stopped).toEqual([])
+
+    const registry = JSON.parse(
+      await readFile(path.join(registryDirectory, 'instances.json'), 'utf8'),
+    ) as unknown[]
+    expect(registry).toEqual([])
   })
 
   it('reports invalid arguments as a stable error code', async () => {

@@ -112,23 +112,31 @@ async function findPort(start: number): Promise<number> {
   throw new CliError('SERVER_START_FAILED', '没有可用端口')
 }
 
-async function isHealthy(port: number): Promise<boolean> {
+async function isHealthy(port: number, expectedPid?: number): Promise<boolean> {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/api/health`, {
       signal: AbortSignal.timeout(500),
     })
     if (!response.ok) return false
-    const payload = (await response.json()) as { ok?: boolean }
-    return payload.ok === true
+    const payload = (await response.json()) as {
+      ok?: boolean
+      data?: { pid?: number }
+    }
+    if (payload.ok !== true) return false
+    return expectedPid === undefined || payload.data?.pid === expectedPid
   } catch {
     return false
   }
 }
 
-async function waitForHealth(port: number, timeoutMs: number): Promise<boolean> {
+async function waitForHealth(
+  port: number,
+  timeoutMs: number,
+  expectedPid?: number,
+): Promise<boolean> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    if (await isHealthy(port)) return true
+    if (await isHealthy(port, expectedPid)) return true
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
   return false
@@ -152,7 +160,7 @@ async function startServerUnlocked(): Promise<{
   reused: boolean
 }> {
   for (const instance of await readInstances()) {
-    if (await isHealthy(instance.port)) {
+    if (await isHealthy(instance.port, instance.pid)) {
       return { instance, reused: true }
     }
   }
@@ -181,7 +189,7 @@ async function startServerUnlocked(): Promise<{
     root: process.cwd(),
     version: VERSION,
   }
-  if (!(await waitForHealth(port, 8000))) {
+  if (!(await waitForHealth(port, 8000, instance.pid))) {
     throw new CliError('SERVER_START_FAILED', '本地服务启动失败')
   }
   return { instance, reused: false }
@@ -293,7 +301,7 @@ async function commandStatus({ flags }: ParsedArgs): Promise<void> {
         startedAt: instance.startedAt,
         root: instance.root,
       },
-      healthy: await isHealthy(instance.port),
+      healthy: await isHealthy(instance.port, instance.pid),
     })
   }
   const human =
@@ -319,20 +327,28 @@ async function moveInstancesToStop(args: string[]): Promise<Instance[]> {
 async function commandStop({ args, flags }: ParsedArgs): Promise<void> {
   await withLock(startLockPath(), async () => {
     const targets = await moveInstancesToStop(args)
+    const stopped: number[] = []
     for (const instance of targets) {
-      try {
-        process.kill(instance.pid, 'SIGTERM')
-      } catch {
-        // already gone
+      // PIDs can be reused: only signal a process that still serves our health
+      // endpoint with the registered PID.
+      if (await isHealthy(instance.port, instance.pid)) {
+        try {
+          process.kill(instance.pid, 'SIGTERM')
+          stopped.push(instance.pid)
+        } catch {
+          // already gone
+        }
       }
       await removeInstance(instance.pid)
     }
-    const pids = targets.map((instance) => instance.pid)
-    printResult(
-      { stopped: pids },
-      pids.length === 0 ? '没有匹配的实例' : `已停止 ${pids.join(', ')}`,
-      flags,
-    )
+    const pids = stopped
+    const human =
+      pids.length > 0
+        ? `已停止 ${pids.join(', ')}`
+        : targets.length > 0
+          ? '已清理失效实例'
+          : '没有匹配的实例'
+    printResult({ stopped: pids }, human, flags)
   })
 }
 
@@ -340,10 +356,12 @@ async function commandRestart({ flags }: ParsedArgs): Promise<void> {
   await withLock(startLockPath(), async () => {
     const instances = await readInstances()
     for (const instance of instances) {
-      try {
-        process.kill(instance.pid, 'SIGTERM')
-      } catch {
-        // already gone
+      if (await isHealthy(instance.port, instance.pid)) {
+        try {
+          process.kill(instance.pid, 'SIGTERM')
+        } catch {
+          // already gone
+        }
       }
       await removeInstance(instance.pid)
     }
