@@ -190,10 +190,14 @@ async function canSignalInstance(instance: Instance): Promise<boolean> {
 async function stopProcess(pid: number): Promise<boolean> {
   try {
     process.kill(pid, 'SIGTERM')
+  } catch {
+    return !isProcessAlive(pid)
+  }
+  try {
     // Deliver a pending SIGTERM to a process stopped with SIGSTOP.
     process.kill(pid, 'SIGCONT')
   } catch {
-    return !isProcessAlive(pid)
+    // SIGCONT is not available on every platform.
   }
   const deadline = Date.now() + 2000
   while (Date.now() < deadline) {
