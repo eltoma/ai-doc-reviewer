@@ -219,6 +219,8 @@ export default function App() {
     setActiveFile('')
     setPending(null)
     setLoadError(null)
+    // The invalidated in-flight load will no longer clear busy itself.
+    setBusy(false)
   }, [])
 
   const openStaticFile = useCallback(
