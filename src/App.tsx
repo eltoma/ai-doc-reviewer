@@ -4,6 +4,7 @@ import {
   contentHashOf,
   createId,
   draftKey,
+  generateReviewMd,
   normalizeSource,
   parseDraft,
   serializeDraft,
@@ -11,11 +12,14 @@ import {
 import type { Annotation, AnnotationType } from './core'
 import { renderMarkdown } from './md/render'
 import { AnnotationBubble } from './ui/AnnotationBubble'
+import { CopyDialog } from './ui/CopyDialog'
 import { DocView } from './ui/DocView'
 import { PasteDialog } from './ui/PasteDialog'
 import { Sidebar, type AnnotationPatch } from './ui/Sidebar'
 import { Toolbar } from './ui/Toolbar'
+import { copyTextToClipboard } from './ui/clipboard'
 import type { SelectionPending } from './ui/selection'
+import { APP_VERSION } from './version'
 
 interface LoadedDoc {
   source: string
@@ -30,6 +34,7 @@ export default function App() {
   const [pending, setPending] = useState<SelectionPending | null>(null)
   const [pasteOpen, setPasteOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [manualCopy, setManualCopy] = useState<string | null>(null)
   const loadIdRef = useRef(0)
 
   const loadText = useCallback(async (text: string, name: string) => {
@@ -116,6 +121,18 @@ export default function App() {
     card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [])
 
+  const handleCopyReview = useCallback(async () => {
+    if (!doc) return
+    const markdown = generateReviewMd({
+      contentHash: doc.contentHash,
+      targetPath: doc.name,
+      generator: `ai-doc-reviewer@${APP_VERSION}`,
+      annotations: doc.annotations,
+    })
+    const result = await copyTextToClipboard(markdown)
+    if (result === 'manual') setManualCopy(markdown)
+  }, [doc])
+
   const handleUpdateAnnotation = useCallback(
     (id: string, patch: AnnotationPatch) => {
       updateAnnotations((previous) =>
@@ -163,8 +180,10 @@ export default function App() {
         docName={doc?.name ?? ''}
         count={doc?.annotations.length ?? 0}
         busy={busy}
+        canCopy={Boolean(doc)}
         onFile={(file) => void handleFile(file)}
         onPaste={() => setPasteOpen(true)}
+        onCopyReview={() => void handleCopyReview()}
       />
 
       {doc ? (
@@ -226,6 +245,10 @@ export default function App() {
             void loadText(text, '粘贴的文档.md')
           }}
         />
+      ) : null}
+
+      {manualCopy !== null ? (
+        <CopyDialog text={manualCopy} onClose={() => setManualCopy(null)} />
       ) : null}
     </div>
   )
