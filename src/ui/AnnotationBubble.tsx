@@ -5,6 +5,7 @@ import type { SelectionPending } from './selection'
 
 interface Props {
   pending: SelectionPending
+  autoFocus: boolean
   onSubmit: (input: {
     type: AnnotationType
     comment: string
@@ -13,13 +14,18 @@ interface Props {
   onCancel: () => void
 }
 
-export function AnnotationBubble({ pending, onSubmit, onCancel }: Props) {
+export function AnnotationBubble({
+  pending,
+  autoFocus,
+  onSubmit,
+  onCancel,
+}: Props) {
   const [type, setType] = useState<AnnotationType>('fix')
   const [comment, setComment] = useState('')
   const [replacement, setReplacement] = useState('')
 
-  const width = 320
-  const viewportWidth = typeof window === 'undefined' ? width : window.innerWidth
+  const viewportWidth = typeof window === 'undefined' ? 320 : window.innerWidth
+  const width = Math.min(320, viewportWidth - 16)
   const viewportHeight = typeof window === 'undefined' ? 0 : window.innerHeight
   const left = Math.min(Math.max(8, pending.rect.left), Math.max(8, viewportWidth - width - 8))
   const placeAbove = pending.rect.top > viewportHeight / 2
@@ -79,7 +85,7 @@ export function AnnotationBubble({ pending, onSubmit, onCancel }: Props) {
       </div>
       <textarea
         className="bubble__comment"
-        autoFocus
+        autoFocus={autoFocus}
         value={comment}
         placeholder={commentRequired ? '写批注…' : '标记说明（可选）'}
         onChange={(event) => setComment(event.target.value)}
