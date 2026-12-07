@@ -19,6 +19,7 @@
   "include": [
     "src",
     "server",
+    "spikes",
     "tests",
     "vite.config.ts",
     "playwright.config.ts"
