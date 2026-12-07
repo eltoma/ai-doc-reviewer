@@ -44,6 +44,15 @@ test('renders local diagrams with line-level anchors and resolves images', async
   await page.getByRole('button', { name: '提交' }).click()
   await expect(page.locator('.card__comment').first()).toHaveValue('图节点批注')
 
+  await page
+    .locator('.adr-diagram[data-lang="plantuml"] svg [data-line] text')
+    .first()
+    .click()
+  await expect(page.locator('.bubble')).toBeVisible()
+  await page.locator('.bubble__comment').fill('PlantUML 批注')
+  await page.getByRole('button', { name: '提交' }).click()
+  await expect(page.locator('.card__comment').nth(1)).toHaveValue('PlantUML 批注')
+
   const image = page.locator('.doc img')
   await expect(image).toHaveAttribute('src', /^\/api\/asset\?path=/)
   await page.locator('.adr-image-wrap').hover()
@@ -51,7 +60,7 @@ test('renders local diagrams with line-level anchors and resolves images', async
   await expect(page.locator('.bubble')).toBeVisible()
   await page.locator('.bubble__comment').fill('图片批注')
   await page.getByRole('button', { name: '提交' }).click()
-  await expect(page.locator('.card__comment').nth(1)).toHaveValue('图片批注')
+  await expect(page.locator('.card__comment').nth(2)).toHaveValue('图片批注')
 })
 
 test('falls back to source blocks when a diagram fails to render', async ({ page }) => {

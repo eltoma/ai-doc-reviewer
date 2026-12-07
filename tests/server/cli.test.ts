@@ -71,6 +71,53 @@ describe('cli', () => {
     expect(stopPayload.data.stopped).toContain(payload.data.pid)
   })
 
+  it('reports status and restarts a live instance', async () => {
+    const opened = JSON.parse(
+      (
+        await execFileAsync(
+          process.execPath,
+          [cli, 'open', documentPath, '--json', '--no-open'],
+          { cwd: process.cwd(), env: env() },
+        )
+      ).stdout,
+    ) as { ok: boolean; data: { pid: number; url: string } }
+    expect(opened.ok).toBe(true)
+
+    const status = JSON.parse(
+      (
+        await execFileAsync(process.execPath, [cli, 'status', '--json'], {
+          cwd: process.cwd(),
+          env: env(),
+        })
+      ).stdout,
+    ) as {
+      ok: boolean
+      data: { instances: Array<{ pid: number; healthy: boolean }> }
+    }
+    expect(status.ok).toBe(true)
+    expect(
+      status.data.instances.some(
+        (instance) => instance.pid === opened.data.pid && instance.healthy,
+      ),
+    ).toBe(true)
+
+    const restarted = JSON.parse(
+      (
+        await execFileAsync(process.execPath, [cli, 'restart', '--json'], {
+          cwd: process.cwd(),
+          env: env(),
+        })
+      ).stdout,
+    ) as { ok: boolean; data: { pid: number; url: string } }
+    expect(restarted.ok).toBe(true)
+    expect(restarted.data.pid).not.toBe(opened.data.pid)
+
+    await execFileAsync(process.execPath, [cli, 'stop', 'all', '--json'], {
+      cwd: process.cwd(),
+      env: env(),
+    })
+  })
+
   it('opens a directory and lists its entries', async () => {
     const notes = path.join(directory, 'notes')
     await mkdir(notes)

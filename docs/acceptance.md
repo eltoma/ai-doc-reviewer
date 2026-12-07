@@ -1,0 +1,43 @@
+# v0.1.0 验收记录
+
+日期：2026-12-08
+规格：`docs/specs/first-version.md`（issue [#1](https://github.com/eltoma/ai-doc-reviewer/issues/1)）
+计划：`docs/plans/first-version.md`
+
+## 自动化验收
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| 单元 / 集成 | `npm test` | 81 passed / 19 files |
+| 端到端 | `npm run test:e2e` | 19 passed |
+| 构建 | `npm run build` | passed |
+| CLI 打包内容 | `npm pack` + `tar -tzf` | 6.3MB，461 entries；bin/dist/dist-server/skills/README/LICENSE 均在包内 |
+| 临时安装冒烟 | 安装 tarball 后 `--version` + `open --json` | 0.1.0；health/file API 正常；stop 正常 |
+
+## 覆盖矩阵
+
+- **契约**：锚点四件套、contentHash 规范化、REVIEW.md 生成/排序/重编号、草稿 schema、参考定位器；fixtures 覆盖未改、位移、删除、重复与歧义。
+- **复制**：有批注、零批注、Clipboard API 失败时的手动对话框；目录模式逐文件复制与 `target.path`。
+- **输入形态**：静态单文件/拖拽/粘贴/目录选择；CLI 服务 `?path=` / `?dir=`。
+- **目录**：懒加载文件树、嵌套目录、大纲、逐文件草稿与复制；空目录提示。
+- **图表**：mermaid、graphviz、plantuml 本地渲染；PlantUML/Graphviz/Mermaid flowchart 行级锚定；失败降级源码块；d2/excalidraw 端点 fail-closed。
+- **图片**：服务端相对图片解析、静态目录 blob URL、块级批注按钮。
+- **移动端**：390×844、844×390、768×1024；底部索引签、72vh 抽屉、气泡不抢焦点、38px 触摸目标、无横向滚动。
+- **CLI**：open（文件/目录）、serve、status、stop、restart、doctor、`--json` 信封与稳定错误码、单实例复用。
+- **AI skill**：`open --json` 调用契约、URL 不自行拼接、错误码说明。
+
+## 未覆盖 / 后续
+
+- 跨机评审、TUI、Electron、文件导出为本期明确不做（见 ADR-0005/0006/0007）。
+- 远程图表端点未在验收中配置；端点校验由单测覆盖，默认关闭。
+- 真实 AI 定位冒烟未纳入自动化；参考定位器按消费约定覆盖判据②。
+- Shiki 当前使用完整 bundle，打包体积 6.3MB（448 个资源 chunk）；后续可改为按需语言/主题导入以减小安装体积。
+- `npm publish` 尚未执行，需维护者显式批准。
+
+## 发布检查
+
+- [x] MIT LICENSE，版权人 `eltoma`
+- [x] 包名 `ai-doc-reviewer` 当前在 npm 可用
+- [x] 版本 `0.1.0`
+- [x] Node >= 22.13；桌面主流浏览器最新两版；iOS Safari 16+ / Android Chrome 最新
+- [ ] `npm publish`（待批准）

@@ -2,6 +2,8 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { startServer, type RunningServer } from './serverFixture'
 
+test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
+
 let server: RunningServer
 
 test.beforeAll(async () => {
@@ -59,6 +61,23 @@ test('directory mode lists files, keeps per-file drafts, and shows the outline',
   await page.getByRole('button', { name: 'one.md' }).click()
   await expect(page.locator('.card')).toHaveCount(1)
   await expect(page.locator('.card__comment')).toHaveValue('目录批注')
+
+  await page.getByRole('button', { name: '复制 REVIEW.md' }).click()
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain('path: one.md')
+  const oneReview = await page.evaluate(() => navigator.clipboard.readText())
+  expect(oneReview).toContain('目录批注')
+  expect(oneReview).toContain('## R1')
+
+  await page.getByRole('button', { name: 'two.md' }).click()
+  await expect(page.locator('.doc h1')).toHaveText('Two')
+  await page.getByRole('button', { name: '复制 REVIEW.md' }).click()
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain('path: two.md')
+  const twoReview = await page.evaluate(() => navigator.clipboard.readText())
+  expect(twoReview).not.toContain('## R1')
 
   await page.getByRole('button', { name: /sub/ }).click()
   await page.getByRole('button', { name: 'three.md' }).click()
