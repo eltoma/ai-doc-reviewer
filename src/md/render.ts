@@ -1,9 +1,11 @@
 import MarkdownIt from 'markdown-it'
 import type { MarkdownIt as MarkdownItInstance } from 'markdown-it'
+import type { Highlighter } from 'shiki'
 import { lineNumbersPlugin } from './lineNumbers'
 import { mathBlockPlugin } from './math'
+import { getHighlighter, highlightCode } from './shiki'
 
-export function createMarkdownRenderer(): MarkdownItInstance {
+export function createMarkdownRenderer(highlighter?: Highlighter): MarkdownItInstance {
   const md = new MarkdownIt({
     html: false,
     linkify: true,
@@ -16,10 +18,17 @@ export function createMarkdownRenderer(): MarkdownItInstance {
   // Custom renderers must carry the token attrs, including data-line.
   md.renderer.rules.fence = (tokens, idx, _options, _env, self) => {
     const token = tokens[idx]!
+    const attrs = self.renderAttrs(token)
     const info = token.info.trim()
     const lang = info.split(/\s+/)[0] ?? ''
+
+    if (highlighter && lang) {
+      const highlighted = highlightCode(highlighter, token.content, lang)
+      if (highlighted) return highlighted.replace(/^<pre\b/, `<pre${attrs}`)
+    }
+
     const langClass = lang ? ` class="language-${md.utils.escapeHtml(lang)}"` : ''
-    return `<pre${self.renderAttrs(token)}><code${langClass}>${md.utils.escapeHtml(token.content)}</code></pre>\n`
+    return `<pre${attrs}><code${langClass}>${md.utils.escapeHtml(token.content)}</code></pre>\n`
   }
 
   md.renderer.rules.code_block = (tokens, idx, _options, _env, self) => {
@@ -30,9 +39,23 @@ export function createMarkdownRenderer(): MarkdownItInstance {
   return md
 }
 
-let defaultRenderer: MarkdownItInstance | undefined
+let syncRenderer: MarkdownItInstance | undefined
 
-export function renderMarkdown(source: string): string {
-  defaultRenderer ??= createMarkdownRenderer()
-  return defaultRenderer.render(source)
+/** Synchronous rendering without syntax highlighting (tests, fallback). */
+export function renderMarkdownSync(source: string): string {
+  syncRenderer ??= createMarkdownRenderer()
+  return syncRenderer.render(source)
+}
+
+let shikiRenderer: MarkdownItInstance | undefined
+
+/** Async rendering with Shiki; falls back to plain rendering on failure. */
+export async function renderMarkdown(source: string): Promise<string> {
+  try {
+    const highlighter = await getHighlighter()
+    shikiRenderer ??= createMarkdownRenderer(highlighter)
+    return shikiRenderer.render(source)
+  } catch {
+    return renderMarkdownSync(source)
+  }
 }
