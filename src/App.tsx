@@ -9,6 +9,7 @@ import {
   parseDraft,
   serializeDraft,
 } from './core'
+import { isAnnotationComplete } from './core'
 import type { Annotation, AnnotationType } from './core'
 import { configuredKrokiEndpoint } from './md/diagrams'
 import { renderMarkdown } from './md/render'
@@ -285,6 +286,10 @@ export default function App() {
 
   const handleCopyReview = useCallback(async () => {
     if (!doc) return
+    if (doc.annotations.some((annotation) => !isAnnotationComplete(annotation))) {
+      setLoadError('必改/疑问/建议类型的批注正文不能为空，补齐后才能复制 REVIEW.md')
+      return
+    }
     const markdown = generateReviewMd({
       contentHash: doc.contentHash,
       targetPath: doc.name,
@@ -336,6 +341,9 @@ export default function App() {
     if (file) void handleFile(file)
   }
 
+  const incompleteCount = doc
+    ? doc.annotations.filter((annotation) => !isAnnotationComplete(annotation)).length
+    : 0
   const inDirectory = Boolean(directory || staticFiles)
   const fileTreePane = directory ? (
     <FileTree
@@ -396,12 +404,18 @@ export default function App() {
           {loadError}
         </div>
       ) : null}
+      {incompleteCount > 0 ? (
+        <div className="app__error" role="alert">
+          有 {incompleteCount} 条批注正文为空：必改/疑问/建议类型需要填写内容后才能复制
+          REVIEW.md。
+        </div>
+      ) : null}
 
       <Toolbar
         docName={doc?.name ?? directory?.label ?? staticRootLabel}
         count={doc?.annotations.length ?? 0}
         busy={busy}
-        canCopy={Boolean(doc)}
+        canCopy={Boolean(doc) && incompleteCount === 0}
         remoteAvailable={KROKI_AVAILABLE}
         remoteEnabled={remoteEnabled}
         onFile={(file) => void handleFile(file)}

@@ -41,20 +41,45 @@ export function configuredKrokiEndpoint(): string | null {
   return validateKrokiEndpoint(import.meta.env.VITE_ADR_KROKI_ENDPOINT)
 }
 
-/** Ensures PlantUML emits source-line metadata for element-level anchoring. */
-export function ensurePlantUmlPragma(lines: string[]): string[] {
+export interface PreparedPlantUml {
+  lines: string[]
+  /** Lines inserted before the original content (and before diagram elements). */
+  leadingInserted: number
+}
+
+/** Ensures PlantUML emits source-line metadata and tracks leading insertions. */
+export function preparePlantUml(lines: string[]): PreparedPlantUml {
   const startIndex = lines.findIndex((line) =>
     line.trim().toLowerCase().startsWith('@startuml'),
   )
   if (startIndex < 0) {
-    return ['@startuml', '!pragma svginteractive true', ...lines, '@enduml']
+    return {
+      lines: ['@startuml', '!pragma svginteractive true', ...lines, '@enduml'],
+      leadingInserted: 2,
+    }
   }
   if (lines.some((line) => /^\s*!pragma\s+svginteractive\s+true/i.test(line))) {
-    return lines
+    return { lines, leadingInserted: 0 }
   }
   const result = [...lines]
   result.splice(startIndex + 1, 0, '!pragma svginteractive true')
-  return result
+  return { lines: result, leadingInserted: 1 }
+}
+
+export function ensurePlantUmlPragma(lines: string[]): string[] {
+  return preparePlantUml(lines).lines
+}
+
+/**
+ * PlantUML emits 0-based physical indexes in the generated SVG. Convert one to
+ * the document's 1-based line, accounting for lines inserted before the content.
+ */
+export function plantUmlAbsoluteLine(
+  rawLine: number,
+  fenceStartLine: number,
+  leadingInserted: number,
+): number {
+  return rawLine - leadingInserted + fenceStartLine + 1
 }
 
 function injectId(line: string, id: string): string {
@@ -109,12 +134,11 @@ async function renderPlantUml(
   plantUmlModule ??= import('@plantuml/core')
   const { renderToString } = await plantUmlModule
   const original = source.split(/\r\n|\r|\n/)
-  const withPragma = ensurePlantUmlPragma(original)
-  const shifted = withPragma.length - original.length
+  const prepared = preparePlantUml(original)
 
   const svg = await new Promise<string>((resolve, reject) => {
     try {
-      renderToString(withPragma, resolve, reject)
+      renderToString(prepared.lines, resolve, reject)
     } catch (error) {
       reject(error)
     }
@@ -129,7 +153,12 @@ async function renderPlantUml(
   for (const element of Array.from(svgElement.querySelectorAll('[data-source-line]'))) {
     const relative = Number(element.getAttribute('data-source-line'))
     if (!Number.isInteger(relative) || relative < 1) continue
-    const absolute = relative - shifted + offset
+    const absolute = plantUmlAbsoluteLine(
+      relative,
+      offset,
+      prepared.leadingInserted,
+    )
+    if (absolute < 1) continue
     element.setAttribute('data-line', String(absolute))
     element.setAttribute('data-line-end', String(absolute))
     count += 1
@@ -168,7 +197,10 @@ async function renderMermaid(
         parseFlowchartSource(source),
         offset,
       )
-      lineLevel = mapped > 0
+      const candidates = svgElement.querySelectorAll(
+        'g.node, path.flowchart-link',
+      ).length
+      lineLevel = mapped > 0 && mapped >= candidates
     }
   } catch {
     // block-level fallback
@@ -212,7 +244,8 @@ async function renderGraphviz(
     element.setAttribute('data-line-end', String(line))
     count += 1
   }
-  return { svg: holder.innerHTML, lineLevel: count > 0 }
+  const candidates = svgElement.querySelectorAll('g.node, g.edge').length
+  return { svg: holder.innerHTML, lineLevel: count > 0 && count >= candidates }
 }
 
 function toBase64Url(bytes: Uint8Array): string {

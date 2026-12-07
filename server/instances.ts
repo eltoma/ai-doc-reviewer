@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { withLock } from './lock.js'
 
 export interface Instance {
   pid: number
@@ -10,7 +11,7 @@ export interface Instance {
   version: string
 }
 
-function registryDirectory(): string {
+export function registryDirectory(): string {
   if (process.env.AI_DOC_REVIEWER_REGISTRY_DIR) {
     return path.resolve(process.env.AI_DOC_REVIEWER_REGISTRY_DIR)
   }
@@ -23,8 +24,25 @@ export function registryPath(): string {
 }
 
 async function ensureRegistryDirectory(): Promise<void> {
-  await fs.mkdir(registryDirectory(), { recursive: true, mode: 0o700 })
-  await fs.chmod(registryDirectory(), 0o700).catch(() => undefined)
+  const directory = registryDirectory()
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 })
+  const stat = await fs.lstat(directory)
+  if (!stat.isDirectory()) {
+    throw new Error('实例注册目录不是目录')
+  }
+  if (
+    typeof process.getuid === 'function' &&
+    stat.uid !== process.getuid()
+  ) {
+    throw new Error('实例注册目录不属于当前用户')
+  }
+  if ((stat.mode & 0o077) !== 0) {
+    await fs.chmod(directory, 0o700)
+    const updated = await fs.stat(directory)
+    if ((updated.mode & 0o077) !== 0) {
+      throw new Error('实例注册目录权限不安全')
+    }
+  }
 }
 
 export function isProcessAlive(pid: number): boolean {
@@ -81,14 +99,20 @@ export async function writeInstances(instances: Instance[]): Promise<void> {
 }
 
 export async function addInstance(instance: Instance): Promise<void> {
-  const current = await readInstances()
-  await writeInstances([
-    ...current.filter((item) => item.pid !== instance.pid),
-    instance,
-  ])
+  await ensureRegistryDirectory()
+  await withLock(path.join(registryDirectory(), 'registry.lock'), async () => {
+    const current = await readInstances()
+    await writeInstances([
+      ...current.filter((item) => item.pid !== instance.pid),
+      instance,
+    ])
+  })
 }
 
 export async function removeInstance(pid: number): Promise<void> {
-  const current = await readInstances()
-  await writeInstances(current.filter((item) => item.pid !== pid))
+  await ensureRegistryDirectory()
+  await withLock(path.join(registryDirectory(), 'registry.lock'), async () => {
+    const current = await readInstances()
+    await writeInstances(current.filter((item) => item.pid !== pid))
+  })
 }

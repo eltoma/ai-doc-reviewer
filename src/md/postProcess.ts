@@ -22,14 +22,25 @@ function lineBounds(element: Element): { start: number; end: number } | null {
   return { start, end }
 }
 
-function annotateButton(start: number, end: number): HTMLButtonElement {
+function annotateButton(
+  start: number,
+  end: number,
+  label: string,
+): HTMLButtonElement {
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'adr-block-annotate'
-  button.textContent = '批注'
+  button.textContent = label
   button.dataset.annotateLine = String(start)
   button.dataset.annotateEnd = String(end)
   return button
+}
+
+function granularityBadge(lineLevel: boolean): HTMLSpanElement {
+  const badge = document.createElement('span')
+  badge.className = 'adr-granularity'
+  badge.textContent = lineLevel ? '行级锚定' : '块级锚定'
+  return badge
 }
 
 async function processDiagrams(
@@ -55,9 +66,11 @@ async function processDiagrams(
         wrapper.dataset.line = String(bounds.start)
         wrapper.dataset.lineEnd = String(bounds.end)
         wrapper.dataset.lang = language
+        wrapper.dataset.granularity = 'block'
         pre.replaceWith(wrapper)
         wrapper.appendChild(pre)
-        wrapper.appendChild(annotateButton(bounds.start, bounds.end))
+        wrapper.appendChild(granularityBadge(false))
+        wrapper.appendChild(annotateButton(bounds.start, bounds.end, '批注'))
         return
       }
 
@@ -66,10 +79,16 @@ async function processDiagrams(
       container.dataset.line = String(bounds.start)
       container.dataset.lineEnd = String(bounds.end)
       container.dataset.lang = language
+      container.dataset.granularity = result.lineLevel ? 'line' : 'block'
       container.innerHTML = result.svg
-      if (!result.lineLevel) {
-        container.appendChild(annotateButton(bounds.start, bounds.end))
-      }
+      container.appendChild(granularityBadge(result.lineLevel))
+      container.appendChild(
+        annotateButton(
+          bounds.start,
+          bounds.end,
+          result.lineLevel ? '整块批注' : '批注',
+        ),
+      )
       pre.replaceWith(container)
     }),
   )
@@ -121,7 +140,7 @@ async function processImages(
     wrapper.className = 'adr-image-wrap'
     image.replaceWith(wrapper)
     wrapper.appendChild(image)
-    wrapper.appendChild(annotateButton(bounds.start, bounds.end))
+    wrapper.appendChild(annotateButton(bounds.start, bounds.end, '批注'))
   }
 }
 

@@ -34,6 +34,23 @@ test('creates an annotation, marks the source, and restores the draft', async ({
   await expect(page.locator('.card__comment')).toHaveValue('这段需要补充例子')
 })
 
+test('blocks copy when a non-highlight comment is empty', async ({ page }) => {
+  await openPastedDocument(page)
+  await selectSecondParagraph(page)
+  await page.getByRole('button', { name: '标记' }).click()
+  await page.getByRole('button', { name: '提交' }).click()
+
+  await expect(page.locator('.card')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: '复制 REVIEW.md' })).toBeEnabled()
+
+  await page.locator('.card__type-select').selectOption('fix')
+  await expect(page.getByRole('button', { name: '复制 REVIEW.md' })).toBeDisabled()
+  await expect(page.locator('.app__error')).toContainText('批注正文为空')
+
+  await page.locator('.card__comment').fill('补上正文')
+  await expect(page.getByRole('button', { name: '复制 REVIEW.md' })).toBeEnabled()
+})
+
 test('keeps a selection ready for an annotation after the bubble is cancelled', async ({ page }) => {
   await openPastedDocument(page)
   await selectSecondParagraph(page)

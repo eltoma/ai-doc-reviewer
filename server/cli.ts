@@ -12,18 +12,22 @@ import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_PORT, PORT_ATTEMPTS } from './config.js'
+import { HttpError } from './errors.js'
 import { readTextFile, statTarget } from './fsSafe.js'
 import { createReviewServer } from './httpServer.js'
 import {
   addInstance,
   readInstances,
+  registryDirectory,
   registryPath,
   removeInstance,
   type Instance,
 } from './instances.js'
+import { withLock } from './lock.js'
 
 const cliPath = fileURLToPath(import.meta.url)
 const packageRoot = path.resolve(path.dirname(cliPath), '..')
+const startLockPath = () => path.join(registryDirectory(), 'start.lock')
 const VERSION = (
   JSON.parse(readFileSync(path.join(packageRoot, 'package.json'), 'utf8')) as {
     version: string
@@ -136,13 +140,17 @@ function openBrowser(url: string): void {
   const args = platform === 'win32' ? ['/c', 'start', '', url] : [url]
   try {
     const child = spawn(command, args, { detached: true, stdio: 'ignore' })
+    child.on('error', () => undefined)
     child.unref()
   } catch {
     // browser opening is best-effort
   }
 }
 
-async function ensureServer(): Promise<{ instance: Instance; reused: boolean }> {
+async function startServerUnlocked(): Promise<{
+  instance: Instance
+  reused: boolean
+}> {
   for (const instance of await readInstances()) {
     if (await isHealthy(instance.port)) {
       return { instance, reused: true }
@@ -162,6 +170,7 @@ async function ensureServer(): Promise<{ instance: Instance; reused: boolean }> 
       env: process.env,
     },
   )
+  child.on('error', () => undefined)
   closeSync(logFd)
   child.unref()
 
@@ -176,6 +185,10 @@ async function ensureServer(): Promise<{ instance: Instance; reused: boolean }> 
     throw new CliError('SERVER_START_FAILED', '本地服务启动失败')
   }
   return { instance, reused: false }
+}
+
+async function ensureServer(): Promise<{ instance: Instance; reused: boolean }> {
+  return withLock(startLockPath(), startServerUnlocked)
 }
 
 async function commandOpen({ args, flags }: ParsedArgs): Promise<void> {
@@ -261,36 +274,40 @@ async function moveInstancesToStop(args: string[]): Promise<Instance[]> {
 }
 
 async function commandStop({ args, flags }: ParsedArgs): Promise<void> {
-  const targets = await moveInstancesToStop(args)
-  for (const instance of targets) {
-    try {
-      process.kill(instance.pid, 'SIGTERM')
-    } catch {
-      // already gone
+  await withLock(startLockPath(), async () => {
+    const targets = await moveInstancesToStop(args)
+    for (const instance of targets) {
+      try {
+        process.kill(instance.pid, 'SIGTERM')
+      } catch {
+        // already gone
+      }
+      await removeInstance(instance.pid)
     }
-    await removeInstance(instance.pid)
-  }
-  const pids = targets.map((instance) => instance.pid)
-  printResult(
-    { stopped: pids },
-    pids.length === 0 ? '没有匹配的实例' : `已停止 ${pids.join(', ')}`,
-    flags,
-  )
+    const pids = targets.map((instance) => instance.pid)
+    printResult(
+      { stopped: pids },
+      pids.length === 0 ? '没有匹配的实例' : `已停止 ${pids.join(', ')}`,
+      flags,
+    )
+  })
 }
 
 async function commandRestart({ flags }: ParsedArgs): Promise<void> {
-  const instances = await readInstances()
-  for (const instance of instances) {
-    try {
-      process.kill(instance.pid, 'SIGTERM')
-    } catch {
-      // already gone
+  await withLock(startLockPath(), async () => {
+    const instances = await readInstances()
+    for (const instance of instances) {
+      try {
+        process.kill(instance.pid, 'SIGTERM')
+      } catch {
+        // already gone
+      }
+      await removeInstance(instance.pid)
     }
-    await removeInstance(instance.pid)
-  }
-  const { instance } = await ensureServer()
-  const url = `http://127.0.0.1:${instance.port}/`
-  printResult({ url, pid: instance.pid }, `服务已重启: ${url}`, flags)
+    const { instance } = await startServerUnlocked()
+    const url = `http://127.0.0.1:${instance.port}/`
+    printResult({ url, pid: instance.pid }, `服务已重启: ${url}`, flags)
+  })
 }
 
 async function commandDoctor({ flags }: ParsedArgs): Promise<void> {
@@ -385,7 +402,14 @@ export async function run(argv: string[]): Promise<void> {
         throw new CliError('INVALID_ARGS', `未知命令 ${parsed.command}`)
     }
   } catch (error) {
-    const code = error instanceof CliError ? error.code : 'INTERNAL_ERROR'
+    const code =
+      error instanceof CliError
+        ? error.code
+        : error instanceof HttpError
+          ? error.code
+          : (error as { code?: unknown })?.code === 'INSTANCE_CONFLICT'
+            ? 'INSTANCE_CONFLICT'
+            : 'INTERNAL_ERROR'
     const message = error instanceof Error ? error.message : String(error)
     if (wantsJson) {
       console.log(JSON.stringify({ ok: false, error: { code, message } }))

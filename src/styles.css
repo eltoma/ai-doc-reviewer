@@ -364,6 +364,20 @@ button.link-danger {
   border-radius: 999px;
 }
 
+.adr-granularity {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+
 .adr-image-wrap:hover .adr-block-annotate,
 .adr-diagram:hover > .adr-block-annotate,
 .adr-block-annotate:focus {

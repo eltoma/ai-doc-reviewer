@@ -16,6 +16,29 @@ function env(): NodeJS.ProcessEnv {
   return { ...process.env, AI_DOC_REVIEWER_REGISTRY_DIR: registryDirectory }
 }
 
+async function runCli(args: string[]): Promise<{
+  exitCode: number
+  payload: {
+    ok?: boolean
+    data?: Record<string, unknown>
+    error?: { code?: string }
+  }
+}> {
+  try {
+    const { stdout } = await execFileAsync(process.execPath, [cli, ...args], {
+      cwd: process.cwd(),
+      env: env(),
+    })
+    return { exitCode: 0, payload: JSON.parse(stdout) }
+  } catch (error) {
+    const failure = error as { stdout?: string; code?: number }
+    return {
+      exitCode: failure.code ?? 1,
+      payload: JSON.parse(failure.stdout ?? '{}'),
+    }
+  }
+}
+
 beforeAll(async () => {
   directory = await mkdtemp(path.join(os.tmpdir(), 'adr-cli-'))
   documentPath = path.join(directory, 'doc.md')
@@ -69,6 +92,43 @@ describe('cli', () => {
     const stopPayload = JSON.parse(stopped.stdout) as { ok: boolean; data: { stopped: number[] } }
     expect(stopPayload.ok).toBe(true)
     expect(stopPayload.data.stopped).toContain(payload.data.pid)
+  })
+
+  it('returns stable file error codes', async () => {
+    const missing = path.join(directory, 'missing.md')
+    const notMarkdown = path.join(directory, 'script.sh')
+    const tooLarge = path.join(directory, 'big.md')
+    const notUtf8 = path.join(directory, 'bad.md')
+    await writeFile(notMarkdown, '#!/bin/sh\necho hi\n')
+    await writeFile(tooLarge, Buffer.alloc(8 * 1024 * 1024 + 1))
+    await writeFile(notUtf8, Buffer.from([0xff, 0xfe, 0x00]))
+
+    const cases: Array<[string, string]> = [
+      [missing, 'FILE_NOT_FOUND'],
+      [notMarkdown, 'NOT_MARKDOWN'],
+      [tooLarge, 'TOO_LARGE'],
+      [notUtf8, 'NOT_UTF8'],
+    ]
+    for (const [target, expected] of cases) {
+      const result = await runCli(['open', target, '--json', '--no-open'])
+      expect(result.exitCode).toBe(1)
+      expect(result.payload.ok).toBe(false)
+      expect(result.payload.error?.code).toBe(expected)
+    }
+  })
+
+  it('serializes concurrent open calls onto one instance', async () => {
+    const [first, second] = await Promise.all([
+      runCli(['open', documentPath, '--json', '--no-open']),
+      runCli(['open', documentPath, '--json', '--no-open']),
+    ])
+    expect(first.payload.ok).toBe(true)
+    expect(second.payload.ok).toBe(true)
+    expect(first.payload.data?.pid).toBe(second.payload.data?.pid)
+    expect(first.payload.data?.url).toBe(second.payload.data?.url)
+
+    const stopped = await runCli(['stop', 'all', '--json'])
+    expect(stopped.payload.ok).toBe(true)
   })
 
   it('reports status and restarts a live instance', async () => {
