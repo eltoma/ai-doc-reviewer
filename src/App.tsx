@@ -26,7 +26,7 @@ import { FileTree } from './ui/FileTree'
 import { MobileDrawer } from './ui/MobileDrawer'
 import { Outline } from './ui/Outline'
 import { StaticFileTree } from './ui/StaticFileTree'
-import { useIsMobile } from './ui/useIsMobile'
+import { useIsCompact, useIsMobile } from './ui/useIsMobile'
 import {
   fetchServerFile,
   loadServerEntry,
@@ -52,6 +52,7 @@ const KROKI_AVAILABLE = configuredKrokiEndpoint() !== null
 
 export default function App() {
   const isMobile = useIsMobile()
+  const isCompact = useIsCompact()
   const [doc, setDoc] = useState<LoadedDoc | null>(null)
   const [html, setHtml] = useState('')
   const [pending, setPending] = useState<SelectionPending | null>(null)
@@ -66,6 +67,8 @@ export default function App() {
   const [staticRootLabel, setStaticRootLabel] = useState('')
   const [drawer, setDrawer] = useState<'files' | 'notes' | null>(null)
   const staticUrlsRef = useRef(new Map<File, string>())
+  const emptyFileRef = useRef<HTMLInputElement>(null)
+  const emptyDirectoryRef = useRef<HTMLInputElement>(null)
   const [remoteEnabled, setRemoteEnabled] = useState(
     () =>
       KROKI_AVAILABLE &&
@@ -90,13 +93,16 @@ export default function App() {
     }
   }, [staticFiles])
 
-  useEffect(() => {
-    if (isMobile && (directory || staticFiles) && !doc) setDrawer('files')
-  }, [isMobile, directory, staticFiles, doc])
+  const inDirectory = Boolean(directory || staticFiles)
+  const drawerMode = isMobile || (inDirectory && isCompact)
 
   useEffect(() => {
-    if (isMobile && doc) setDrawer(null)
-  }, [doc?.contentHash, isMobile])
+    if (drawerMode && (directory || staticFiles) && !doc) setDrawer('files')
+  }, [drawerMode, directory, staticFiles, doc])
+
+  useEffect(() => {
+    if (drawerMode && doc) setDrawer(null)
+  }, [doc?.contentHash, drawerMode])
 
   const toggleRemote = useCallback(() => {
     setRemoteEnabled((previous) => {
@@ -105,6 +111,19 @@ export default function App() {
       return next
     })
   }, [])
+
+  const toggleDrawer = useCallback(
+    (mode: 'files' | 'notes') => {
+      if (drawer === mode) {
+        setDrawer(null)
+        return
+      }
+      // A pending selection bubble would float above the drawer/backdrop.
+      setPending(null)
+      setDrawer(mode)
+    },
+    [drawer],
+  )
 
   const loadText = useCallback(async (text: string, name: string, sourcePath?: string) => {
     const loadId = loadIdRef.current + 1
@@ -308,21 +327,27 @@ export default function App() {
     [pending, updateAnnotations],
   )
 
-  const handleSelectAnnotation = useCallback((id: string) => {
-    const element = findAnnotationCarrier(document, id)
-    if (element) {
-      element.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
-      element.classList.add('adr-flash')
-      window.setTimeout(() => element.classList.remove('adr-flash'), 900)
-    }
-    const card = document.querySelector<HTMLElement>(`[data-card-id="${id}"]`)
-    card?.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' })
-  }, [])
+  const handleSelectAnnotation = useCallback(
+    (id: string) => {
+      const element = findAnnotationCarrier(document, id)
+      if (element) {
+        element.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
+        element.classList.add('adr-flash')
+        window.setTimeout(() => element.classList.remove('adr-flash'), 900)
+      }
+      const card = document.querySelector<HTMLElement>(`[data-card-id="${id}"]`)
+      card?.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' })
+      // On compact layouts the card lives in a drawer; close it so the
+      // highlighted source is visible.
+      if (drawerMode) setDrawer(null)
+    },
+    [drawerMode],
+  )
 
   const handleHoverAnnotation = useCallback(
     (id: string | null) => {
       hoverIdRef.current = id
-      if (!id || isMobile) {
+      if (!id || drawerMode) {
         setConnector(null)
         return
       }
@@ -346,7 +371,7 @@ export default function App() {
         })
       })
     },
-    [isMobile],
+    [drawerMode],
   )
 
   const handleCopyReview = useCallback(async () => {
@@ -409,7 +434,6 @@ export default function App() {
   const incompleteCount = doc
     ? doc.annotations.filter((annotation) => !isAnnotationComplete(annotation)).length
     : 0
-  const inDirectory = Boolean(directory || staticFiles)
   const fileTreePane = directory ? (
     <FileTree
       root={directory.root}
@@ -445,23 +469,40 @@ export default function App() {
     </section>
   )
 
+  const sidebarNode = doc ? (
+    <Sidebar
+      annotations={doc.annotations}
+      onSelect={handleSelectAnnotation}
+      onUpdate={handleUpdateAnnotation}
+      onDelete={handleDeleteAnnotation}
+      onClear={handleClearAnnotations}
+      onHover={handleHoverAnnotation}
+    />
+  ) : null
+  const outlineNode = doc ? (
+    <Outline source={doc.source} onNavigate={() => setDrawer(null)} />
+  ) : null
   const railContent = doc ? (
     <>
-      <Outline source={doc.source} />
-      <Sidebar
-        annotations={doc.annotations}
-        onSelect={handleSelectAnnotation}
-        onUpdate={handleUpdateAnnotation}
-        onDelete={handleDeleteAnnotation}
-        onClear={handleClearAnnotations}
-        onHover={handleHoverAnnotation}
-      />
+      {outlineNode}
+      {sidebarNode}
     </>
   ) : (
     <p className="rail__hint">
       {inDirectory ? '选择文件后显示批注。' : '打开文档后显示批注。'}
     </p>
   )
+  const drawerContent =
+    drawer === 'files'
+      ? fileTreePane
+      : doc
+        ? (
+            <>
+              {sidebarNode}
+              {outlineNode}
+            </>
+          )
+        : railContent
 
   return (
     <div className="app" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
@@ -492,27 +533,52 @@ export default function App() {
       />
 
       {directory || staticFiles ? (
-        <div className="app__body app__body--directory">
-          {!isMobile ? fileTreePane : null}
+        <div
+          className={`app__body app__body--directory${
+            drawerMode ? ' app__body--compact' : ''
+          }`}
+        >
+          {!drawerMode ? fileTreePane : null}
           {docPane}
-          {!isMobile ? <div className="rail">{railContent}</div> : null}
+          {!drawerMode ? <div className="rail">{railContent}</div> : null}
         </div>
       ) : doc ? (
         <div className="app__body">
           {docPane}
-          {!isMobile ? <div className="rail">{railContent}</div> : null}
+          {!drawerMode ? <div className="rail">{railContent}</div> : null}
         </div>
       ) : (
         <section className="empty">
-          <h1>ai-doc-reviewer</h1>
-          <p>打开或拖入 Markdown，划词批注，复制 REVIEW.md。</p>
-          <div className="empty__actions">
-            <button type="button" onClick={() => setPasteOpen(true)}>
-              粘贴文本
-            </button>
-            <label className="button">
-              选择文件
+          <div className="empty__copy">
+            <h1>
+              把评审意见，
+              <br />
+              钉回原文。
+            </h1>
+            <p className="empty__lede">
+              打开 Markdown，在渲染后的文档上划词批注。每条意见都带着行号、原文引用与上下文，生成可直接交给消费方 AI 的
+              REVIEW.md。
+            </p>
+            <div className="empty__actions">
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() => emptyFileRef.current?.click()}
+              >
+                选择文件
+              </button>
+              <button
+                type="button"
+                className="button"
+                onClick={() => emptyDirectoryRef.current?.click()}
+              >
+                选择目录
+              </button>
+              <button type="button" onClick={() => setPasteOpen(true)}>
+                粘贴文本
+              </button>
               <input
+                ref={emptyFileRef}
                 type="file"
                 accept=".md,.markdown,.mdown,.txt"
                 hidden
@@ -522,55 +588,93 @@ export default function App() {
                   event.target.value = ''
                 }}
               />
-            </label>
-            <label className="button">
-              选择目录
               <input
+                ref={(element) => {
+                  emptyDirectoryRef.current = element
+                  if (element) element.setAttribute('webkitdirectory', '')
+                }}
                 type="file"
                 multiple
                 hidden
-                ref={(element) => {
-                  if (element) element.setAttribute('webkitdirectory', '')
-                }}
                 onChange={(event) => {
                   const files = event.target.files
                   if (files && files.length > 0) handleStaticDirectory(files)
                   event.target.value = ''
                 }}
               />
-            </label>
+            </div>
+            <p className="empty__hint">文件只在本机读取，工具不会修改原文。</p>
           </div>
-          <p className="empty__hint">文件不会离开本机；工具只读，不修改原文件。</p>
+
+          <div className="empty__proof" aria-hidden="true">
+            <div className="proof-sheet">
+              <div className="proof-sheet__meta">
+                <span>评审样例</span>
+                <span className="proof-mark">R1</span>
+              </div>
+              <p className="proof-sheet__text">
+                好的评审意见，应该落回 <mark>它真正指向的那一句话</mark>
+                ，而不是停留在聊天记录里。
+              </p>
+              <svg className="proof-connector" viewBox="0 0 90 70" fill="none">
+                <path
+                  d="M3 4C22 4 34 58 86 64"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                  strokeDasharray="4 4"
+                />
+              </svg>
+              <aside className="proof-note">
+                <div className="proof-note__meta">R1 · 必改</div>
+                <p>这里可以补一句可验证的验收标准。</p>
+              </aside>
+            </div>
+          </div>
         </section>
       )}
 
-      {isMobile && (doc || inDirectory) ? (
+      {drawerMode && (doc || inDirectory) ? (
         <nav className="mobile-tabs" aria-label="移动端导航">
           {inDirectory ? (
             <button
               type="button"
+              aria-label="文件"
               className={drawer === 'files' ? 'is-active' : ''}
-              onClick={() => setDrawer(drawer === 'files' ? null : 'files')}
+              onClick={() => toggleDrawer('files')}
             >
               文件
             </button>
           ) : null}
           <button
             type="button"
+            aria-label="批注"
+            aria-describedby={
+              doc && doc.annotations.length > 0 ? 'mobile-notes-count' : undefined
+            }
             className={drawer === 'notes' ? 'is-active' : ''}
-            onClick={() => setDrawer(drawer === 'notes' ? null : 'notes')}
+            onClick={() => toggleDrawer('notes')}
           >
             批注
+            {doc && doc.annotations.length > 0 ? (
+              <span className="mobile-tabs__count" aria-hidden="true">
+                {doc.annotations.length}
+              </span>
+            ) : null}
           </button>
+          {doc && doc.annotations.length > 0 ? (
+            <span id="mobile-notes-count" className="sr-only">
+              当前 {doc.annotations.length} 条批注
+            </span>
+          ) : null}
         </nav>
       ) : null}
 
-      {isMobile && drawer ? (
+      {drawerMode && drawer ? (
         <MobileDrawer
-          title={drawer === 'files' ? '文件' : '批注'}
+          title={drawer === 'files' ? '文件' : '批注与大纲'}
           onClose={() => setDrawer(null)}
         >
-          {drawer === 'files' ? fileTreePane : railContent}
+          {drawerContent}
         </MobileDrawer>
       ) : null}
 

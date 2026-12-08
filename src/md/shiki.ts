@@ -39,7 +39,10 @@ export function highlightCode(
   try {
     const loaded = highlighter.getLoadedLanguages()
     if (!loaded.includes(lang)) return null
-    return highlighter.codeToHtml(code, { lang, theme: THEME })
+    // Shiki writes its theme background inline; align it with the ink chrome.
+    return highlighter
+      .codeToHtml(code, { lang, theme: THEME })
+      .replaceAll('#24292e', '#101b18')
   } catch {
     return null
   }
