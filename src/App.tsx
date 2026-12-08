@@ -648,6 +648,9 @@ export default function App() {
           <button
             type="button"
             aria-label="批注"
+            aria-describedby={
+              doc && doc.annotations.length > 0 ? 'mobile-notes-count' : undefined
+            }
             className={drawer === 'notes' ? 'is-active' : ''}
             onClick={() => toggleDrawer('notes')}
           >
@@ -658,6 +661,11 @@ export default function App() {
               </span>
             ) : null}
           </button>
+          {doc && doc.annotations.length > 0 ? (
+            <span id="mobile-notes-count" className="sr-only">
+              当前 {doc.annotations.length} 条批注
+            </span>
+          ) : null}
         </nav>
       ) : null}
 

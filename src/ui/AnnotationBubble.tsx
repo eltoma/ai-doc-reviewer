@@ -25,17 +25,31 @@ export function AnnotationBubble({
   const [replacement, setReplacement] = useState('')
   const bubbleRef = useRef<HTMLDivElement>(null)
   const [height, setHeight] = useState(0)
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window === 'undefined' ? 320 : window.innerWidth,
+    height: typeof window === 'undefined' ? 0 : window.innerHeight,
+  }))
 
   useLayoutEffect(() => {
-    const measure = () => setHeight(bubbleRef.current?.offsetHeight ?? 0)
+    const measure = () => {
+      setHeight(bubbleRef.current?.offsetHeight ?? 0)
+      setViewport({
+        width: window.visualViewport?.width ?? window.innerWidth,
+        height: window.visualViewport?.height ?? window.innerHeight,
+      })
+    }
     measure()
     window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
+    window.visualViewport?.addEventListener('resize', measure)
+    return () => {
+      window.removeEventListener('resize', measure)
+      window.visualViewport?.removeEventListener('resize', measure)
+    }
   }, [type])
 
-  const viewportWidth = typeof window === 'undefined' ? 320 : window.innerWidth
-  const width = Math.min(320, viewportWidth - 16)
-  const viewportHeight = typeof window === 'undefined' ? 0 : window.innerHeight
+  const width = Math.min(320, viewport.width - 16)
+  const viewportWidth = viewport.width
+  const viewportHeight = viewport.height
   const left = Math.min(Math.max(8, pending.rect.left), Math.max(8, viewportWidth - width - 8))
   const margin = 8
   const below = pending.rect.bottom + margin

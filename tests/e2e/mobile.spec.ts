@@ -70,6 +70,48 @@ test('mobile directory opens the file drawer initially and closes after selectio
   await expect(page.locator('.doc h1')).toHaveText('Two')
 })
 
+test('opening the notes drawer immediately after selection suppresses the bubble', async ({
+  page,
+}) => {
+  await openPastedDocument(page)
+  await page.evaluate(() => {
+    const paragraph = Array.from(document.querySelectorAll('.doc p')).find((element) =>
+      element.textContent?.includes('第二段'),
+    )
+    if (!paragraph || !paragraph.firstChild) throw new Error('paragraph missing')
+    const range = document.createRange()
+    range.setStart(paragraph.firstChild, 0)
+    range.setEnd(paragraph.firstChild, 4)
+    const selection = window.getSelection()
+    if (!selection) throw new Error('selection missing')
+    selection.removeAllRanges()
+    selection.addRange(range)
+    paragraph.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }))
+    document
+      .querySelector<HTMLElement>('.mobile-tabs button[aria-label="批注"]')
+      ?.click()
+  })
+
+  await expect(page.locator('.mobile-drawer')).toBeVisible()
+  await page.waitForTimeout(500)
+  await expect(page.locator('.bubble')).toHaveCount(0)
+})
+
+test('bubble re-clamps when the viewport shrinks', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 700 })
+  await openPastedDocument(page)
+  await selectSecondParagraph(page)
+  await expect(page.locator('.bubble')).toBeVisible()
+
+  await page.setViewportSize({ width: 844, height: 390 })
+  await expect
+    .poll(async () => {
+      const bubble = await page.locator('.bubble').boundingBox()
+      return Math.round((bubble?.y ?? 0) + (bubble?.height ?? 0))
+    })
+    .toBeLessThanOrEqual(390)
+})
+
 test('mobile toolbar stays sticky while the document scrolls', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: '粘贴文本' }).first().click()

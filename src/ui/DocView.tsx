@@ -36,6 +36,9 @@ export function DocView({
     if (!root) return
 
     const handle = () => {
+      // A debounced selection must not recreate the bubble after a drawer or
+      // dialog opened.
+      if (document.querySelector('.mobile-drawer, .modal')) return
       const selection = window.getSelection()
       if (!selection || selection.isCollapsed) return
       if (!root.contains(selection.anchorNode) || !root.contains(selection.focusNode)) return
