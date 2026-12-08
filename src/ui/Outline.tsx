@@ -29,7 +29,13 @@ export function extractHeadings(source: string): Heading[] {
   return headings
 }
 
-export function Outline({ source }: { source: string }) {
+export function Outline({
+  source,
+  onNavigate,
+}: {
+  source: string
+  onNavigate?: (() => void) | undefined
+}) {
   const headings = extractHeadings(source)
   if (headings.length === 0) return null
 
@@ -48,6 +54,7 @@ export function Outline({ source }: { source: string }) {
                   `[data-line="${heading.line}"]`,
                 )
                 target?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
+                onNavigate?.()
               }}
             >
               {heading.text}

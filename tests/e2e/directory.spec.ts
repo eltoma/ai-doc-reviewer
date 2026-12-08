@@ -38,6 +38,27 @@ async function selectOneParagraph(page: import('@playwright/test').Page) {
   })
 }
 
+for (const viewport of [
+  { width: 820, height: 1180 },
+  { width: 1024, height: 768 },
+  { width: 844, height: 390 },
+]) {
+  test(`compact directory layout stays readable at ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport)
+    const directory = path.resolve('tests/fixtures/dir')
+    await page.goto(`${server.url}?dir=${encodeURIComponent(directory)}`)
+
+    await expect(page.locator('.mobile-drawer .filetree')).toBeVisible()
+    await page.getByRole('button', { name: 'one.md' }).click()
+    await expect(page.locator('.mobile-drawer')).toHaveCount(0)
+    await expect(page.locator('.doc h1')).toHaveText('One')
+    const doc = await page.locator('.doc').boundingBox()
+    expect(doc?.width ?? 0).toBeGreaterThan(600)
+  })
+}
+
 test('directory mode lists files, keeps per-file drafts, and shows the outline', async ({
   page,
   browserName,

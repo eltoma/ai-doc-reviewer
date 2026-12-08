@@ -46,6 +46,25 @@ test('copies a zero-annotation review', async ({ page }) => {
   expect(clipboard).toContain('## 消费约定')
 })
 
+test('manual copy dialog fits a short landscape viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'clipboard', {
+      get: () => undefined,
+      configurable: true,
+    })
+    document.execCommand = () => false
+  })
+  await openPastedDocument(page)
+  await createAnnotation(page, '短视口复制测试')
+  await page.getByRole('button', { name: '复制 REVIEW.md' }).click()
+
+  const panel = await page.locator('.copy-dialog').boundingBox()
+  expect(panel?.y ?? -1).toBeGreaterThanOrEqual(0)
+  expect((panel?.y ?? 0) + (panel?.height ?? 0)).toBeLessThanOrEqual(390)
+  await expect(page.getByRole('button', { name: '关闭' })).toBeVisible()
+})
+
 test('shows a manual copy dialog when the clipboard is unavailable', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(Navigator.prototype, 'clipboard', {

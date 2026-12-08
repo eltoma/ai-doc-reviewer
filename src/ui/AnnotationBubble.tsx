@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { AnnotationType } from '../core/types'
 import { TYPE_LABELS, TYPE_ORDER } from './labels'
 import type { SelectionPending } from './selection'
@@ -23,13 +23,33 @@ export function AnnotationBubble({
   const [type, setType] = useState<AnnotationType>('fix')
   const [comment, setComment] = useState('')
   const [replacement, setReplacement] = useState('')
+  const bubbleRef = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState(0)
+
+  useLayoutEffect(() => {
+    const measure = () => setHeight(bubbleRef.current?.offsetHeight ?? 0)
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [type])
 
   const viewportWidth = typeof window === 'undefined' ? 320 : window.innerWidth
   const width = Math.min(320, viewportWidth - 16)
   const viewportHeight = typeof window === 'undefined' ? 0 : window.innerHeight
   const left = Math.min(Math.max(8, pending.rect.left), Math.max(8, viewportWidth - width - 8))
-  const placeAbove = pending.rect.top > viewportHeight / 2
-  const top = placeAbove ? pending.rect.top - 8 : pending.rect.bottom + 8
+  const margin = 8
+  const below = pending.rect.bottom + margin
+  const above = pending.rect.top - margin - height
+  const preferAbove = pending.rect.top > viewportHeight / 2
+  let top = preferAbove ? above : below
+  if (height > 0) {
+    if (top < margin) top = below
+    if (top + height > viewportHeight - margin) top = above
+    top = Math.max(
+      margin,
+      Math.min(top, Math.max(margin, viewportHeight - height - margin)),
+    )
+  }
 
   const commentRequired = type !== 'highlight'
   const canSubmit = !commentRequired || comment.trim().length > 0
@@ -60,13 +80,9 @@ export function AnnotationBubble({
 
   return (
     <div
+      ref={bubbleRef}
       className="bubble"
-      style={{
-        left,
-        top,
-        width,
-        transform: placeAbove ? 'translateY(-100%)' : undefined,
-      }}
+      style={{ left, top, width }}
       onMouseDown={(event) => event.stopPropagation()}
       role="dialog"
       aria-label="新建批注"

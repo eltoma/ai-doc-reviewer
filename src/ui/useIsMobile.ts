@@ -1,19 +1,25 @@
 import { useEffect, useState } from 'react'
 
-const QUERY = '(max-width: 768px)'
-
-export function useIsMobile(): boolean {
-  const [isMobile, setIsMobile] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia(QUERY).matches,
+export function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia(query).matches,
   )
 
   useEffect(() => {
-    const media = window.matchMedia(QUERY)
-    const update = () => setIsMobile(media.matches)
+    const media = window.matchMedia(query)
+    const update = () => setMatches(media.matches)
     update()
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
-  }, [])
+  }, [query])
 
-  return isMobile
+  return matches
+}
+
+export function useIsMobile(): boolean {
+  return useMediaQuery('(max-width: 768px)')
+}
+
+export function useIsCompact(): boolean {
+  return useMediaQuery('(max-width: 1100px)')
 }
