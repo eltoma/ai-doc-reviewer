@@ -55,7 +55,9 @@ export function Sidebar({
       </div>
 
       {sorted.length === 0 ? (
-        <p className="sidebar__empty">划词即可添加批注。</p>
+        <p className="sidebar__empty">
+          还没有批注。选中文字，或在图表右上角点击「批注」。
+        </p>
       ) : (
         <ol className="cards">
           {sorted.map((annotation, index) => (
@@ -109,6 +111,7 @@ export function Sidebar({
 
               <select
                 className="card__type-select"
+                aria-label="批注类型"
                 value={annotation.type}
                 onClick={(event) => event.stopPropagation()}
                 onChange={(event) =>

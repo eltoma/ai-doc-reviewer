@@ -504,43 +504,77 @@ export default function App() {
         </div>
       ) : (
         <section className="empty">
-          <h1>ai-doc-reviewer</h1>
-          <p>打开或拖入 Markdown，划词批注，复制 REVIEW.md。</p>
-          <div className="empty__actions">
-            <button type="button" onClick={() => setPasteOpen(true)}>
-              粘贴文本
-            </button>
-            <label className="button">
-              选择文件
-              <input
-                type="file"
-                accept=".md,.markdown,.mdown,.txt"
-                hidden
-                onChange={(event) => {
-                  const file = event.target.files?.[0]
-                  if (file) void handleFile(file)
-                  event.target.value = ''
-                }}
-              />
-            </label>
-            <label className="button">
-              选择目录
-              <input
-                type="file"
-                multiple
-                hidden
-                ref={(element) => {
-                  if (element) element.setAttribute('webkitdirectory', '')
-                }}
-                onChange={(event) => {
-                  const files = event.target.files
-                  if (files && files.length > 0) handleStaticDirectory(files)
-                  event.target.value = ''
-                }}
-              />
-            </label>
+          <div className="empty__copy">
+            <h1>
+              把评审意见，
+              <br />
+              钉回原文。
+            </h1>
+            <p className="empty__lede">
+              打开 Markdown，在渲染后的文档上划词批注。每条意见都带着行号、原文引用与上下文，生成可直接交给消费方 AI 的
+              REVIEW.md。
+            </p>
+            <div className="empty__actions">
+              <label className="button button--primary">
+                选择文件
+                <input
+                  type="file"
+                  accept=".md,.markdown,.mdown,.txt"
+                  hidden
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    if (file) void handleFile(file)
+                    event.target.value = ''
+                  }}
+                />
+              </label>
+              <label className="button">
+                选择目录
+                <input
+                  type="file"
+                  multiple
+                  hidden
+                  ref={(element) => {
+                    if (element) element.setAttribute('webkitdirectory', '')
+                  }}
+                  onChange={(event) => {
+                    const files = event.target.files
+                    if (files && files.length > 0) handleStaticDirectory(files)
+                    event.target.value = ''
+                  }}
+                />
+              </label>
+              <button type="button" onClick={() => setPasteOpen(true)}>
+                粘贴文本
+              </button>
+            </div>
+            <p className="empty__hint">文件只在本机读取，工具不会修改原文。</p>
           </div>
-          <p className="empty__hint">文件不会离开本机；工具只读，不修改原文件。</p>
+
+          <div className="empty__proof" aria-hidden="true">
+            <div className="proof-sheet">
+              <div className="proof-sheet__meta">
+                <span>评审样例</span>
+                <span className="proof-mark">R1</span>
+              </div>
+              <p className="proof-sheet__text">
+                好的评审意见，应该落回 <mark>它真正指向的那一句话</mark>
+                ，而不是停留在聊天记录里。
+              </p>
+              <svg className="proof-connector" viewBox="0 0 90 70" fill="none">
+                <path
+                  d="M3 4C22 4 34 58 86 64"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                  strokeDasharray="4 4"
+                />
+              </svg>
+              <aside className="proof-note">
+                <div className="proof-note__meta">R1 · 必改</div>
+                <p>这里可以补一句可验证的验收标准。</p>
+              </aside>
+            </div>
+          </div>
         </section>
       )}
 
@@ -567,7 +601,7 @@ export default function App() {
 
       {isMobile && drawer ? (
         <MobileDrawer
-          title={drawer === 'files' ? '文件' : '批注'}
+          title={drawer === 'files' ? '文件' : '批注与大纲'}
           onClose={() => setDrawer(null)}
         >
           {drawer === 'files' ? fileTreePane : railContent}
