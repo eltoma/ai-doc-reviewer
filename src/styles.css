@@ -771,11 +771,11 @@ button.link-danger:hover {
     rgba(242, 221, 106, 0.5) 12% 90%,
     transparent 90%
   );
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
 }
 
+.adr-diagram.adr-marked,
 .adr-diagram .adr-marked,
+svg.adr-marked,
 svg .adr-marked {
   background: rgba(35, 72, 232, 0.06);
   box-shadow: none;
@@ -1106,6 +1106,7 @@ svg .adr-marked {
 
 .card__type-select {
   width: auto;
+  min-height: 24px;
   padding: 2px 16px 2px 2px;
   border: 0;
   border-radius: 3px;
@@ -1941,7 +1942,7 @@ svg .adr-marked {
     margin-top: 24px;
   }
 
-  .empty__actions > button:nth-child(3) {
+  .empty__actions > button:nth-of-type(3) {
     grid-column: 1 / -1;
   }
 

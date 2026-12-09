@@ -123,8 +123,7 @@ export function Sidebar({
                   <textarea
                     className="card__replacement"
                     value={annotation.replacement ?? ''}
-                    placeholder="输入替换后的文本（可选）"
-                    aria-label="建议替换文本"
+                    placeholder="建议替换文本"
                     rows={2}
                     onClick={(event) => event.stopPropagation()}
                     onChange={(event) =>
