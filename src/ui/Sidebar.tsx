@@ -71,7 +71,24 @@ export function Sidebar({
             >
               <div className="card__head">
                 <span className={`badge badge--${annotation.type}`}>{index + 1}</span>
-                <span className="card__type">{TYPE_LABELS[annotation.type]}</span>
+                <select
+                  className="card__type-select"
+                  data-type={annotation.type}
+                  aria-label="批注类型"
+                  value={annotation.type}
+                  onClick={(event) => event.stopPropagation()}
+                  onChange={(event) =>
+                    onUpdate(annotation.id, {
+                      type: event.target.value as AnnotationType,
+                    })
+                  }
+                >
+                  {TYPE_ORDER.map((value) => (
+                    <option key={value} value={value}>
+                      {TYPE_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
                 <span className="card__lines">
                   L{annotation.lines[0]}–{annotation.lines[1]}
                 </span>
@@ -91,41 +108,31 @@ export function Sidebar({
                 className="card__comment"
                 value={annotation.comment}
                 placeholder="批注内容"
+                aria-label="批注内容"
                 rows={2}
                 onClick={(event) => event.stopPropagation()}
                 onChange={(event) => onUpdate(annotation.id, { comment: event.target.value })}
               />
 
               {annotation.type === 'suggestion' ? (
-                <textarea
-                  className="card__replacement"
-                  value={annotation.replacement ?? ''}
-                  placeholder="建议替换文本"
-                  rows={2}
+                <label
+                  className="card__field"
                   onClick={(event) => event.stopPropagation()}
-                  onChange={(event) =>
-                    onUpdate(annotation.id, { replacement: event.target.value })
-                  }
-                />
+                >
+                  <span className="card__field-label">替换建议</span>
+                  <textarea
+                    className="card__replacement"
+                    value={annotation.replacement ?? ''}
+                    placeholder="输入替换后的文本（可选）"
+                    aria-label="建议替换文本"
+                    rows={2}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={(event) =>
+                      onUpdate(annotation.id, { replacement: event.target.value })
+                    }
+                  />
+                </label>
               ) : null}
-
-              <select
-                className="card__type-select"
-                aria-label="批注类型"
-                value={annotation.type}
-                onClick={(event) => event.stopPropagation()}
-                onChange={(event) =>
-                  onUpdate(annotation.id, {
-                    type: event.target.value as AnnotationType,
-                  })
-                }
-              >
-                {TYPE_ORDER.map((value) => (
-                  <option key={value} value={value}>
-                    {TYPE_LABELS[value]}
-                  </option>
-                ))}
-              </select>
 
               <p className="card__quote">
                 {annotation.quote.length > 80

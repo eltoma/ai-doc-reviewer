@@ -574,7 +574,11 @@ export default function App() {
               >
                 选择目录
               </button>
-              <button type="button" onClick={() => setPasteOpen(true)}>
+              <button
+                type="button"
+                className="button"
+                onClick={() => setPasteOpen(true)}
+              >
                 粘贴文本
               </button>
               <input

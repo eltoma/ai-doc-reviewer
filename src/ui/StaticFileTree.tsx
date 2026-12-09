@@ -66,9 +66,10 @@ function StaticNode({ node, depth, activePath, onOpenFile }: NodeProps) {
         type="button"
         className="tree__dir"
         style={{ paddingLeft: 8 + depth * 12 }}
+        aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="tree__caret">{open ? '▾' : '▸'}</span> {node.name}
+        <span className="tree__caret" aria-hidden="true" /> {node.name}
       </button>
       {open ? (
         <ul className="tree">
