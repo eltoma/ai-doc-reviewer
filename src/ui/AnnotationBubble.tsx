@@ -106,7 +106,7 @@ export function AnnotationBubble({
           <button
             key={value}
             type="button"
-            className={`chip ${type === value ? 'chip--active' : ''}`}
+            className={`chip chip--${value} ${type === value ? 'chip--active' : ''}`}
             onClick={() => setType(value)}
           >
             {TYPE_LABELS[value]}

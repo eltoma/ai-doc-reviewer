@@ -72,7 +72,9 @@ test('directory mode lists files, keeps per-file drafts, and shows the outline',
 
   await page.getByRole('button', { name: 'one.md' }).click()
   await expect(page.locator('.doc h1')).toHaveText('One')
+  await page.getByRole('tab', { name: '大纲' }).click()
   await expect(page.locator('.outline')).toContainText('One')
+  await page.getByRole('tab', { name: '文件' }).click()
 
   await selectOneParagraph(page)
   await expect(page.locator('.bubble')).toBeVisible()
@@ -88,7 +90,7 @@ test('directory mode lists files, keeps per-file drafts, and shows the outline',
   await expect(page.locator('.card')).toHaveCount(1)
   await expect(page.locator('.card__comment')).toHaveValue('目录批注')
 
-  await page.getByRole('button', { name: '复制 REVIEW.md' }).click()
+  await page.locator('.toolbar__copy').click()
   if (browserName === 'chromium') {
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
@@ -101,7 +103,7 @@ test('directory mode lists files, keeps per-file drafts, and shows the outline',
   await page.getByRole('button', { name: 'two.md' }).click()
   await expect(page.locator('.doc h1')).toHaveText('Two')
   if (browserName === 'chromium') {
-    await page.getByRole('button', { name: '复制 REVIEW.md' }).click()
+    await page.locator('.toolbar__copy').click()
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
       .toContain('path: two.md')
@@ -112,4 +114,7 @@ test('directory mode lists files, keeps per-file drafts, and shows the outline',
   await page.getByRole('button', { name: /sub/ }).click()
   await page.getByRole('button', { name: 'three.md' }).click()
   await expect(page.locator('.doc h1')).toHaveText('Three')
+
+  // Selecting a nested file shows its path in the tree.
+  await expect(page.locator('.filetree__path')).toHaveText('sub')
 })

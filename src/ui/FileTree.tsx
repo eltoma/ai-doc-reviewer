@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchDirectory, type DirEntry } from './bridge'
+import { useDirectoryReveal, type Reveal } from './treeReveal'
 
 const TEXT_FILE = /\.(md|markdown|mdown|txt)$/i
 
@@ -13,19 +14,34 @@ interface FileTreeProps {
   root: string
   label: string
   activePath: string
+  activeDirectory: string
+  reveal: Reveal | null
   onOpenFile: (path: string) => void
 }
 
-export function FileTree({ root, label, activePath, onOpenFile }: FileTreeProps) {
+export function FileTree({
+  root,
+  label,
+  activePath,
+  activeDirectory,
+  reveal,
+  onOpenFile,
+}: FileTreeProps) {
   return (
     <nav className="filetree" aria-label="文件树">
       <div className="filetree__root" title={label}>
         {label}
       </div>
+      {activeDirectory ? (
+        <div className="filetree__path" title={activeDirectory}>
+          {activeDirectory.split(/[\\/]+/).join(' / ')}
+        </div>
+      ) : null}
       <DirectoryBranch
         path={root}
         depth={0}
         activePath={activePath}
+        reveal={reveal}
         onOpenFile={onOpenFile}
       />
     </nav>
@@ -36,10 +52,11 @@ interface BranchProps {
   path: string
   depth: number
   activePath: string
+  reveal: Reveal | null
   onOpenFile: (path: string) => void
 }
 
-function DirectoryBranch({ path, depth, activePath, onOpenFile }: BranchProps) {
+function DirectoryBranch({ path, depth, activePath, reveal, onOpenFile }: BranchProps) {
   const [entries, setEntries] = useState<DirEntry[] | null>(null)
   const [error, setError] = useState('')
 
@@ -72,6 +89,7 @@ function DirectoryBranch({ path, depth, activePath, onOpenFile }: BranchProps) {
             entry={entry}
             depth={depth}
             activePath={activePath}
+            reveal={reveal}
             onOpenFile={onOpenFile}
           />
         ) : (
@@ -95,27 +113,32 @@ interface NodeProps {
   entry: DirEntry
   depth: number
   activePath: string
+  reveal: Reveal | null
   onOpenFile: (path: string) => void
 }
 
-function DirectoryNode({ entry, depth, activePath, onOpenFile }: NodeProps) {
-  const [open, setOpen] = useState(false)
+function DirectoryNode({ entry, depth, activePath, reveal, onOpenFile }: NodeProps) {
+  const { open, setOpen, ref } = useDirectoryReveal(entry.path, reveal)
+  const revealed = open && reveal?.path === entry.path
 
   return (
     <li>
       <button
+        ref={ref}
         type="button"
-        className="tree__dir"
+        className={`tree__dir${revealed ? ' is-revealed' : ''}`}
         style={{ paddingLeft: 8 + depth * 12 }}
+        aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="tree__caret">{open ? '▾' : '▸'}</span> {entry.name}
+        <span className="tree__caret" aria-hidden="true" /> {entry.name}
       </button>
       {open ? (
         <DirectoryBranch
           path={entry.path}
           depth={depth + 1}
           activePath={activePath}
+          reveal={reveal}
           onOpenFile={onOpenFile}
         />
       ) : null}

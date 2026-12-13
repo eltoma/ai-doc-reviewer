@@ -16,7 +16,7 @@ test('copies REVIEW.md with document order and consumer protocol', async ({ page
   await openPastedDocument(page)
   await createAnnotation(page, '复制测试')
 
-  await page.getByRole('button', { name: '复制 REVIEW.md' }).click()
+  await page.locator('.toolbar__copy').click()
 
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
@@ -34,7 +34,7 @@ test('copies REVIEW.md with document order and consumer protocol', async ({ page
 
 test('copies a zero-annotation review', async ({ page }) => {
   await openPastedDocument(page)
-  await page.getByRole('button', { name: '复制 REVIEW.md' }).click()
+  await page.locator('.toolbar__copy').click()
 
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
@@ -44,6 +44,16 @@ test('copies a zero-annotation review', async ({ page }) => {
   expect(clipboard).toContain('contentHash:')
   expect(clipboard).not.toContain('## R1')
   expect(clipboard).toContain('## 消费约定')
+})
+
+test('confirms a successful copy in the toolbar', async ({ page }) => {
+  await openPastedDocument(page)
+  const copyButton = page.locator('.toolbar__copy')
+  await copyButton.click()
+
+  await expect(copyButton).toHaveText('已复制')
+  await expect(page.getByRole('status')).toHaveText('REVIEW.md 已复制到剪贴板')
+  await expect(copyButton).toHaveText('复制 REVIEW.md', { timeout: 4000 })
 })
 
 test('manual copy dialog fits a short landscape viewport', async ({ page }) => {
@@ -57,7 +67,7 @@ test('manual copy dialog fits a short landscape viewport', async ({ page }) => {
   })
   await openPastedDocument(page)
   await createAnnotation(page, '短视口复制测试')
-  await page.getByRole('button', { name: '复制 REVIEW.md' }).click()
+  await page.locator('.toolbar__copy').click()
 
   const panel = await page.locator('.copy-dialog').boundingBox()
   expect(panel?.y ?? -1).toBeGreaterThanOrEqual(0)
@@ -76,7 +86,7 @@ test('shows a manual copy dialog when the clipboard is unavailable', async ({ pa
 
   await openPastedDocument(page)
   await createAnnotation(page, '手动复制测试')
-  await page.getByRole('button', { name: '复制 REVIEW.md' }).click()
+  await page.locator('.toolbar__copy').click()
 
   await expect(page.locator('.copy-dialog')).toBeVisible()
   await expect(page.locator('.copy-dialog textarea')).toHaveValue(/schema: review\/v1/)

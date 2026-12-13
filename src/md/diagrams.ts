@@ -214,6 +214,9 @@ async function renderMermaid(
       startOnLoad: false,
       securityLevel: 'strict',
       htmlLabels: false,
+      // On failure mermaid otherwise injects its "Syntax error" graphic into
+      // document.body and leaves it there when render() throws.
+      suppressErrorRendering: true,
     })
     mermaidInitialized = true
   }

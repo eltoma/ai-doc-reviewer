@@ -148,6 +148,10 @@ test('falls back to source blocks when a diagram fails to render', async ({ page
   await expect(page.locator('.doc h1')).toHaveText('Invalid diagrams')
   await expect(page.locator('.adr-diagram--source')).toHaveCount(2, { timeout: 30000 })
 
+  // Mermaid must not leave its own error graphic behind when render fails.
+  await expect(page.locator('svg[aria-roledescription="error"]')).toHaveCount(0)
+  await expect(page.getByText('Syntax error in text')).toHaveCount(0)
+
   await page.locator('.adr-diagram--source .adr-block-annotate').first().click()
   await expect(page.locator('.bubble')).toBeVisible()
   await page.locator('.bubble__comment').fill('降级批注')

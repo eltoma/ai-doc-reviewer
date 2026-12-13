@@ -41,7 +41,6 @@ export function Outline({
 
   return (
     <nav className="outline" aria-label="大纲">
-      <div className="outline__title">大纲</div>
       <ul>
         {headings.map((heading) => (
           <li key={`${heading.line}-${heading.text}`}>

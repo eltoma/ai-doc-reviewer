@@ -1,14 +1,24 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { buildStaticTree, type StaticTreeNode } from './staticDirectory'
+import { useDirectoryReveal, type Reveal } from './treeReveal'
 
 interface Props {
   label: string
   paths: string[]
   activePath: string
+  activeDirectory: string
+  reveal: Reveal | null
   onOpenFile: (path: string) => void
 }
 
-export function StaticFileTree({ label, paths, activePath, onOpenFile }: Props) {
+export function StaticFileTree({
+  label,
+  paths,
+  activePath,
+  activeDirectory,
+  reveal,
+  onOpenFile,
+}: Props) {
   const tree = useMemo(() => buildStaticTree(paths), [paths])
 
   return (
@@ -16,6 +26,11 @@ export function StaticFileTree({ label, paths, activePath, onOpenFile }: Props) 
       <div className="filetree__root" title={label}>
         {label}
       </div>
+      {activeDirectory ? (
+        <div className="filetree__path" title={activeDirectory}>
+          {activeDirectory.split(/[\\/]+/).join(' / ')}
+        </div>
+      ) : null}
       {tree.length === 0 ? (
         <p className="filetree__hint">没有 Markdown 文件</p>
       ) : (
@@ -26,6 +41,7 @@ export function StaticFileTree({ label, paths, activePath, onOpenFile }: Props) 
               node={node}
               depth={0}
               activePath={activePath}
+              reveal={reveal}
               onOpenFile={onOpenFile}
             />
           ))}
@@ -39,11 +55,13 @@ interface NodeProps {
   node: StaticTreeNode
   depth: number
   activePath: string
+  reveal: Reveal | null
   onOpenFile: (path: string) => void
 }
 
-function StaticNode({ node, depth, activePath, onOpenFile }: NodeProps) {
-  const [open, setOpen] = useState(true)
+function StaticNode({ node, depth, activePath, reveal, onOpenFile }: NodeProps) {
+  const { open, setOpen, ref } = useDirectoryReveal(node.path, reveal, true)
+  const revealed = open && reveal?.path === node.path
 
   if (node.kind === 'file') {
     return (
@@ -63,12 +81,14 @@ function StaticNode({ node, depth, activePath, onOpenFile }: NodeProps) {
   return (
     <li>
       <button
+        ref={ref}
         type="button"
-        className="tree__dir"
+        className={`tree__dir${revealed ? ' is-revealed' : ''}`}
         style={{ paddingLeft: 8 + depth * 12 }}
+        aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="tree__caret">{open ? '▾' : '▸'}</span> {node.name}
+        <span className="tree__caret" aria-hidden="true" /> {node.name}
       </button>
       {open ? (
         <ul className="tree">
@@ -78,6 +98,7 @@ function StaticNode({ node, depth, activePath, onOpenFile }: NodeProps) {
               node={child}
               depth={depth + 1}
               activePath={activePath}
+              reveal={reveal}
               onOpenFile={onOpenFile}
             />
           ))}
