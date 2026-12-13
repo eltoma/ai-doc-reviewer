@@ -25,6 +25,9 @@ test('static directory selection loads files and resolves images', async ({ page
 
   await page.getByRole('button', { name: 'three.md' }).click()
   await expect(page.locator('.doc h1')).toHaveText('Three')
+
+  // Selecting a nested file shows its path in the tree.
+  await expect(page.locator('.filetree__path')).toHaveText('sub')
 })
 
 test('directory reselection invalidates an in-flight hash and clears busy', async ({

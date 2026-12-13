@@ -70,6 +70,42 @@ test('mobile directory opens the file drawer initially and closes after selectio
   await expect(page.locator('.doc h1')).toHaveText('Two')
 })
 
+test('mobile navigator keeps per-tab scroll positions', async ({ page }) => {
+  await page.goto('/')
+  await page
+    .locator('input[webkitdirectory]')
+    .first()
+    .setInputFiles(path.resolve('tests/fixtures'))
+  await page.getByRole('button', { name: 'long-outline.md' }).click()
+  await expect(page.locator('.doc h1')).toHaveText('Long outline')
+
+  await page.locator('.mobile-tabs button[aria-label="文件"]').click()
+  await page.locator('.mobile-drawer').getByRole('tab', { name: '大纲' }).click()
+  await expect(page.locator('.mobile-drawer .outline')).toBeVisible()
+  const drawerBody = page.locator('.mobile-drawer__body')
+  await drawerBody.evaluate((element) => {
+    element.scrollTop = 400
+  })
+  await expect
+    .poll(() => drawerBody.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(300)
+
+  await page.locator('.mobile-drawer').getByRole('tab', { name: '文件' }).click()
+  await page.locator('.mobile-drawer').getByRole('tab', { name: '大纲' }).click()
+  await expect
+    .poll(() => drawerBody.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(300)
+})
+
+test('mobile single-file navigation opens the outline drawer', async ({ page }) => {
+  await openPastedDocument(page)
+  await page.locator('.mobile-tabs button[aria-label="大纲"]').click()
+  await expect(page.locator('.mobile-drawer .outline')).toBeVisible()
+  await expect(
+    page.locator('.mobile-drawer .outline__item').first(),
+  ).toContainText('示例文档')
+})
+
 test('opening the notes drawer immediately after selection suppresses the bubble', async ({
   page,
 }) => {
@@ -145,7 +181,7 @@ test('suggestion bubble stays inside a short landscape viewport', async ({ page 
   await expect(page.getByRole('button', { name: '提交' })).toBeVisible()
 })
 
-test('mobile notes drawer closes after outline navigation and lands below the toolbar', async ({
+test('mobile navigator drawer closes after outline navigation and lands below the toolbar', async ({
   page,
 }) => {
   await page.goto('/')
@@ -157,7 +193,8 @@ test('mobile notes drawer closes after outline navigation and lands below the to
   await page.getByRole('button', { name: 'one.md' }).click()
   await expect(page.locator('.doc h1')).toHaveText('One')
 
-  await page.locator('.mobile-tabs button[aria-label="批注"]').click()
+  await page.locator('.mobile-tabs button[aria-label="文件"]').click()
+  await page.locator('.mobile-drawer').getByRole('tab', { name: '大纲' }).click()
   await page
     .locator('.mobile-drawer .outline__item')
     .filter({ hasText: 'Section' })

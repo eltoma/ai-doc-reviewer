@@ -35,7 +35,15 @@ export function DocView({
     const root = rootRef.current
     if (!root) return
 
+    // Never surface a bubble while the selection gesture is still active.
+    // selectionchange fires continuously during a drag; the debounce alone
+    // would show the bubble if the pointer pauses before release.
+    let pointerDown = false
+    let touchActive = false
+    let gestureInRoot = false
+
     const handle = () => {
+      if (pointerDown || touchActive) return
       // A debounced selection must not recreate the bubble after a drawer or
       // dialog opened.
       if (document.querySelector('.mobile-drawer, .modal')) return
@@ -44,6 +52,45 @@ export function DocView({
       if (!root.contains(selection.anchorNode) || !root.contains(selection.focusNode)) return
       const captured = captureSelection(root, source, selection)
       if (captured) onSelection(captured)
+    }
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (!event.isPrimary) return
+      if (event.pointerType === 'mouse' && event.button !== 0) return
+      pointerDown = true
+      gestureInRoot = event.target instanceof Node && root.contains(event.target)
+    }
+    const onPointerUp = (event: PointerEvent) => {
+      if (!event.isPrimary) return
+      if (event.pointerType === 'mouse' && event.button !== 0) return
+      pointerDown = false
+      if (gestureInRoot) handle()
+      gestureInRoot = false
+    }
+    const onPointerCancel = () => {
+      pointerDown = false
+      gestureInRoot = false
+    }
+    const onTouchStart = () => {
+      touchActive = true
+    }
+    const onTouchEnd = () => {
+      touchActive = false
+    }
+    const onTouchCancel = () => {
+      touchActive = false
+      pointerDown = false
+    }
+    const onDocTouchEnd = () => {
+      // The finger has lifted; touchActive is already cleared by the
+      // document-level touchend listener (capture runs first).
+      handle()
+    }
+
+    const resetGesture = () => {
+      pointerDown = false
+      touchActive = false
+      gestureInRoot = false
     }
 
     const onMouseUp = (event: MouseEvent) => {
@@ -55,11 +102,27 @@ export function DocView({
       timer = window.setTimeout(handle, 350)
     }
 
+    document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('pointerup', onPointerUp, true)
+    document.addEventListener('pointercancel', onPointerCancel, true)
+    document.addEventListener('touchstart', onTouchStart, { capture: true, passive: true })
+    document.addEventListener('touchend', onTouchEnd, { capture: true, passive: true })
+    document.addEventListener('touchcancel', onTouchCancel, { capture: true, passive: true })
+    root.addEventListener('touchend', onDocTouchEnd, { passive: true })
     root.addEventListener('mouseup', onMouseUp)
     document.addEventListener('selectionchange', onSelectionChange)
+    window.addEventListener('blur', resetGesture)
     return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('pointerup', onPointerUp, true)
+      document.removeEventListener('pointercancel', onPointerCancel, true)
+      document.removeEventListener('touchstart', onTouchStart, true)
+      document.removeEventListener('touchend', onTouchEnd, true)
+      document.removeEventListener('touchcancel', onTouchCancel, true)
+      root.removeEventListener('touchend', onDocTouchEnd)
       root.removeEventListener('mouseup', onMouseUp)
       document.removeEventListener('selectionchange', onSelectionChange)
+      window.removeEventListener('blur', resetGesture)
       window.clearTimeout(timer)
     }
   }, [source, onSelection])

@@ -5,12 +5,18 @@ interface Props {
   title: string
   onClose: () => void
   children: ReactNode
+  bodyClassName?: string | undefined
 }
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
-export function MobileDrawer({ title, onClose, children }: Props) {
+export function MobileDrawer({
+  title,
+  onClose,
+  children,
+  bodyClassName,
+}: Props) {
   const closeRef = useRef<HTMLButtonElement>(null)
   const sectionRef = useRef<HTMLElement>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
@@ -73,7 +79,13 @@ export function MobileDrawer({ title, onClose, children }: Props) {
             关闭
           </button>
         </div>
-        <div className="mobile-drawer__body">{children}</div>
+        <div
+          className={`mobile-drawer__body${
+            bodyClassName ? ` ${bodyClassName}` : ''
+          }`}
+        >
+          {children}
+        </div>
       </section>
     </>
   )

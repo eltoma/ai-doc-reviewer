@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import type { Annotation, AnnotationType } from '../core/types'
 import { TYPE_LABELS, TYPE_ORDER } from './labels'
+import { ANNOTATION_WIDTH_PRESETS } from './settings'
+
+const PRESET_WIDTHS: readonly number[] = ANNOTATION_WIDTH_PRESETS
 
 export interface AnnotationPatch {
   type?: AnnotationType
@@ -15,6 +18,8 @@ interface Props {
   onDelete: (id: string) => void
   onClear: () => void
   onHover?: ((id: string | null) => void) | undefined
+  width?: number | undefined
+  onWidthChange?: ((width: number) => void) | undefined
 }
 
 export function Sidebar({
@@ -24,11 +29,14 @@ export function Sidebar({
   onDelete,
   onClear,
   onHover,
+  width,
+  onWidthChange,
 }: Props) {
   const [confirming, setConfirming] = useState(false)
   const sorted = [...annotations].sort(
     (left, right) => left.lines[0] - right.lines[0] || left.lines[1] - right.lines[1],
   )
+  const isPreset = width !== undefined && PRESET_WIDTHS.includes(width)
 
   return (
     <aside className="sidebar">
@@ -36,22 +44,45 @@ export function Sidebar({
         <h2>
           批注 <span className="sidebar__count">{annotations.length}</span>
         </h2>
-        {annotations.length > 0 ? (
-          <button
-            type="button"
-            className="link-danger"
-            onClick={() => {
-              if (confirming) {
-                onClear()
-                setConfirming(false)
-              } else {
-                setConfirming(true)
-              }
-            }}
-          >
-            {confirming ? '确认清空？' : '清空全部'}
-          </button>
-        ) : null}
+        <div className="sidebar__tools">
+          {onWidthChange ? (
+            <select
+              className="sidebar__width"
+              aria-label="批注栏宽度"
+              value={isPreset ? String(width) : 'custom'}
+              onChange={(event) => {
+                if (event.target.value !== 'custom') {
+                  onWidthChange(Number(event.target.value))
+                }
+              }}
+            >
+              {isPreset ? null : (
+                <option value="custom" disabled>
+                  自定义
+                </option>
+              )}
+              <option value="240">窄</option>
+              <option value="376">标准</option>
+              <option value="640">宽</option>
+            </select>
+          ) : null}
+          {annotations.length > 0 ? (
+            <button
+              type="button"
+              className="link-danger"
+              onClick={() => {
+                if (confirming) {
+                  onClear()
+                  setConfirming(false)
+                } else {
+                  setConfirming(true)
+                }
+              }}
+            >
+              {confirming ? '确认清空？' : '清空全部'}
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {sorted.length === 0 ? (
